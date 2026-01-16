@@ -5,7 +5,6 @@ class CommonConstant:
     """
     常用常量
 
-    PASSWORD_ERROR_COUNT: 密码错误次数
     WWW: www主域
     HTTP: http请求
     HTTPS: https请求
@@ -18,9 +17,11 @@ class CommonConstant:
     DEPT_DISABLE: 部门停用状态
     UNIQUE: 校验是否唯一的返回标识（是）
     NOT_UNIQUE: 校验是否唯一的返回标识（否）
+    DELETED: 已删除标志（del_flag = '1' 表示已删除）
+    NORMAL: 正常状态（del_flag/status = '0' 表示正常）
+    DISABLE: 停用状态（status = '1' 表示停用）
     """
 
-    PASSWORD_ERROR_COUNT = 5
     WWW = 'www.'
     HTTP = 'http://'
     HTTPS = 'https://'
@@ -33,6 +34,9 @@ class CommonConstant:
     DEPT_DISABLE = '1'
     UNIQUE = True
     NOT_UNIQUE = False
+    DELETED = '1'   # 已删除标志（del_flag=1 表示删除）
+    NORMAL = '0'    # 正常状态（del_flag/status=0 表示正常）
+    DISABLE = '1'   # 停用状态（status=1 表示停用）
 
 
 class HttpStatusConstant:
@@ -161,7 +165,7 @@ class GenConstant:
     """
     代码生成常量
 
-    TPL_CRUD: 单表（增删改查
+    TPL_CRUD: 单表（增删改查）
     TPL_TREE: 树表（增删改查）
     TPL_SUB: 主子表（增删改查）
     TREE_CODE: 树编码字段

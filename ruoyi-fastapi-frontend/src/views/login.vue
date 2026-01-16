@@ -57,7 +57,7 @@
         </div>
       </el-form-item>
     </el-form>
-    <!--  底部  -->
+    <!-- 底部 -->
     <div class="el-login-footer">
       <span>{{ footerContent }}</span>
     </div>
@@ -94,32 +94,30 @@ const loginRules = {
 
 const codeUrl = ref("");
 const loading = ref(false);
-// 验证码开关
 const captchaEnabled = ref(true);
-// 注册开关
 const register = ref(false);
 const redirect = ref(undefined);
 
 watch(route, (newRoute) => {
-    redirect.value = newRoute.query && newRoute.query.redirect;
+  redirect.value = newRoute.query && newRoute.query.redirect;
 }, { immediate: true });
 
 function handleLogin() {
   proxy.$refs.loginRef.validate(valid => {
     if (valid) {
       loading.value = true;
-      // 勾选了需要记住密码设置在 cookie 中设置记住用户名和密码
+      // 记住密码
       if (loginForm.value.rememberMe) {
         Cookies.set("username", loginForm.value.username, { expires: 30 });
         Cookies.set("password", encrypt(loginForm.value.password), { expires: 30 });
         Cookies.set("rememberMe", loginForm.value.rememberMe, { expires: 30 });
       } else {
-        // 否则移除
         Cookies.remove("username");
         Cookies.remove("password");
         Cookies.remove("rememberMe");
       }
-      // 调用action的登录方法
+
+      // 登录
       userStore.login(loginForm.value).then(() => {
         const query = route.query;
         const otherQueryParams = Object.keys(query).reduce((acc, cur) => {
@@ -129,12 +127,35 @@ function handleLogin() {
           return acc;
         }, {});
         router.push({ path: redirect.value || "/", query: otherQueryParams });
-      }).catch(() => {
+      }).catch(err => {
         loading.value = false;
-        // 重新获取验证码
+
+        // 🔥 关键修改：精准处理“账号已锁定”错误
+        let msg = '登录失败，请检查账号密码或验证码';
+        if (err && err.message) {
+          const errMsg = err.message;
+
+          // 后端返回的“账号已锁定”关键词匹配
+          if (errMsg.includes('账号已锁定') || errMsg.includes('锁定') || errMsg.includes('密码错误次数过多')) {
+            msg = '❌ 账号已被锁定，请联系管理员或稍后再试';
+          } else if (errMsg.includes('验证码')) {
+            msg = '验证码错误，请重新输入';
+          } else if (errMsg.includes('密码错误')) {
+            msg = '用户名或密码错误';
+          } else if (errMsg.includes('不存在') || errMsg.includes('停用') || errMsg.includes('删除')) {
+            msg = errMsg; // 如“用户不存在”、“用户已被停用”等直接显示
+          } else {
+            msg = errMsg; // 兜底：显示后端原始消息（通常是中文）
+          }
+        }
+
+        // 刷新验证码（只要启用了验证码）
         if (captchaEnabled.value) {
           getCode();
         }
+
+        // 弹出最终中文提示
+        proxy.$message.error(msg);
       });
     }
   });
@@ -148,6 +169,8 @@ function getCode() {
       codeUrl.value = "data:image/gif;base64," + res.img;
       loginForm.value.uuid = res.uuid;
     }
+  }).catch(() => {
+    proxy.$message.error('获取验证码失败，请刷新页面');
   });
 }
 
@@ -162,6 +185,7 @@ function getCookie() {
   };
 }
 
+// 初始化
 getCode();
 getCookie();
 </script>
@@ -180,7 +204,6 @@ getCookie();
   text-align: center;
   color: #707070;
 }
-
 .login-form {
   border-radius: 6px;
   background: #ffffff;

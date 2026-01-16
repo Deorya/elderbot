@@ -1,8 +1,13 @@
+# -*- coding: utf-8 -*-
+"""
+@author: peng
+@file: middle.py
+@time: 2025/1/17  16:57
+"""
+
 from functools import wraps
-
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
-
-from .span import Span, get_current_span
+from .span import get_current_span, Span
 
 
 class TraceASGIMiddleware:
@@ -16,11 +21,11 @@ class TraceASGIMiddleware:
         self.app = app
 
     @staticmethod
-    async def my_receive(receive: Receive, span: Span) -> Receive:
+    async def my_receive(receive: Receive, span: Span):
         await span.request_before()
 
         @wraps(receive)
-        async def my_receive() -> Message:
+        async def my_receive():
             message = await receive()
             await span.request_after(message)
             return message

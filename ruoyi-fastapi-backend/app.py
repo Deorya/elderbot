@@ -1,9 +1,6 @@
 import uvicorn
+from server import app, AppConfig  # noqa: F401
 
-from config.env import AppConfig
-from server import create_app
-
-app = create_app()
 
 if __name__ == '__main__':
     uvicorn.run(

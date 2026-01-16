@@ -1,11 +1,7 @@
 import os
 import random
-from collections.abc import AsyncGenerator
 from datetime import datetime
-
-import aiofiles
 from fastapi import UploadFile
-
 from config.env import UploadConfig
 
 
@@ -15,7 +11,7 @@ class UploadUtil:
     """
 
     @classmethod
-    def generate_random_number(cls) -> str:
+    def generate_random_number(cls):
         """
         生成3位数字构成的字符串
 
@@ -26,7 +22,7 @@ class UploadUtil:
         return f'{random_number:03}'
 
     @classmethod
-    def check_file_exists(cls, filepath: str) -> bool:
+    def check_file_exists(cls, filepath: str):
         """
         检查文件是否存在
 
@@ -36,7 +32,7 @@ class UploadUtil:
         return os.path.exists(filepath)
 
     @classmethod
-    def check_file_extension(cls, file: UploadFile) -> bool:
+    def check_file_extension(cls, file: UploadFile):
         """
         检查文件后缀是否合法
 
@@ -44,11 +40,12 @@ class UploadUtil:
         :return: 校验结果
         """
         file_extension = file.filename.rsplit('.', 1)[-1]
-
-        return file_extension in UploadConfig.DEFAULT_ALLOWED_EXTENSION
+        if file_extension in UploadConfig.DEFAULT_ALLOWED_EXTENSION:
+            return True
+        return False
 
     @classmethod
-    def check_file_timestamp(cls, filename: str) -> bool:
+    def check_file_timestamp(cls, filename: str):
         """
         校验文件时间戳是否合法
 
@@ -63,17 +60,19 @@ class UploadUtil:
             return False
 
     @classmethod
-    def check_file_machine(cls, filename: str) -> bool:
+    def check_file_machine(cls, filename: str):
         """
         校验文件机器码是否合法
 
         :param filename: 文件名称
         :return: 校验结果
         """
-        return filename.rsplit('.', 1)[0][-4] == UploadConfig.UPLOAD_MACHINE
+        if filename.rsplit('.', 1)[0][-4] == UploadConfig.UPLOAD_MACHINE:
+            return True
+        return False
 
     @classmethod
-    def check_file_random_code(cls, filename: str) -> bool:
+    def check_file_random_code(cls, filename: str):
         """
         校验文件随机码是否合法
 
@@ -81,23 +80,23 @@ class UploadUtil:
         :return: 校验结果
         """
         valid_code_list = [f'{i:03}' for i in range(1, 999)]
-
-        return filename.rsplit('.', 1)[0][-3:] in valid_code_list
+        if filename.rsplit('.', 1)[0][-3:] in valid_code_list:
+            return True
+        return False
 
     @classmethod
-    async def generate_file(cls, filepath: str) -> AsyncGenerator[bytes, None]:
+    def generate_file(cls, filepath: str):
         """
         根据文件生成二进制数据
 
         :param filepath: 文件路径
         :yield: 二进制数据
         """
-        async with aiofiles.open(filepath, 'rb') as response_file:
-            async for chunk in response_file:
-                yield chunk
+        with open(filepath, 'rb') as response_file:
+            yield from response_file
 
     @classmethod
-    def delete_file(cls, filepath: str) -> None:
+    def delete_file(cls, filepath: str):
         """
         根据文件路径删除对应文件
 

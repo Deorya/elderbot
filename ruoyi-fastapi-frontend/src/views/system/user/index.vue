@@ -92,7 +92,6 @@
                 <el-button icon="Refresh" @click="resetQuery">重置</el-button>
               </el-form-item>
             </el-form>
-
             <el-row :gutter="10" class="mb8">
               <el-col :span="1.5">
                 <el-button
@@ -152,7 +151,6 @@
                 :columns="columns"
               ></right-toolbar>
             </el-row>
-
             <el-table
               v-loading="loading"
               :data="userList"
@@ -297,7 +295,6 @@
         </pane>
       </splitpanes>
     </el-row>
-
     <!-- 添加或修改用户配置对话框 -->
     <el-dialog :title="title" v-model="open" width="600px" append-to-body>
       <el-form :model="form" :rules="rules" ref="userRef" label-width="80px">
@@ -367,8 +364,8 @@
             >
               <el-input
                 v-model="form.password"
-                placeholder="请输入用户密码"
                 type="password"
+                placeholder="请输入用户密码"
                 maxlength="20"
                 show-password
               />
@@ -395,8 +392,7 @@
                   v-for="dict in sys_normal_disable"
                   :key="dict.value"
                   :value="dict.value"
-                  >{{ dict.label }}</el-radio
-                >
+                >{{ dict.label }}</el-radio>
               </el-radio-group>
             </el-form-item>
           </el-col>
@@ -448,7 +444,6 @@
         </div>
       </template>
     </el-dialog>
-
     <!-- 用户导入对话框 -->
     <el-dialog
       :title="upload.title"
@@ -515,7 +510,6 @@ import {
 } from "@/api/system/user";
 import { Splitpanes, Pane } from "splitpanes";
 import "splitpanes/dist/splitpanes.css";
-
 const router = useRouter();
 const appStore = useAppStore();
 const { proxy } = getCurrentInstance();
@@ -523,7 +517,6 @@ const { sys_normal_disable, sys_user_sex } = proxy.useDict(
   "sys_normal_disable",
   "sys_user_sex"
 );
-
 const userList = ref([]);
 const open = ref(false);
 const loading = ref(true);
@@ -540,23 +533,14 @@ const enabledDeptOptions = ref(undefined);
 const initPassword = ref(undefined);
 const postOptions = ref([]);
 const roleOptions = ref([]);
-/*** 用户导入参数 */
 const upload = reactive({
-  // 是否显示弹出层（用户导入）
   open: false,
-  // 弹出层标题（用户导入）
   title: "",
-  // 是否禁用上传
   isUploading: false,
-  // 是否更新已经存在的用户数据
   updateSupport: 0,
-  // 设置上传的请求头部
   headers: { Authorization: "Bearer " + getToken() },
-  // 上传的地址
   url: import.meta.env.VITE_APP_BASE_API + "/system/user/importData",
 });
-// 列显隐信息
-
 const columns = ref({
   userId: { label: "用户编号", visible: true },
   userName: { label: "用户名称", visible: true },
@@ -566,7 +550,6 @@ const columns = ref({
   status: { label: "状态", visible: true },
   createTime: { label: "创建时间", visible: true },
 });
-
 const data = reactive({
   form: {},
   queryParams: {
@@ -620,10 +603,8 @@ const data = reactive({
     ],
   },
 });
-
 const { queryParams, form, rules } = toRefs(data);
-
-/** 通过条件过滤节点  */
+/** 通过条件过滤节点 */
 const filterNode = (value, data) => {
   if (!value) return true;
   return data.label.indexOf(value) !== -1;
@@ -706,7 +687,7 @@ function handleExport() {
     `user_${new Date().getTime()}.xlsx`
   );
 }
-/** 用户状态修改  */
+/** 用户状态修改 */
 function handleStatusChange(row) {
   let text = row.status === "0" ? "启用" : "停用";
   proxy.$modal
@@ -720,19 +701,6 @@ function handleStatusChange(row) {
     .catch(function () {
       row.status = row.status === "0" ? "1" : "0";
     });
-}
-/** 更多操作 */
-function handleCommand(command, row) {
-  switch (command) {
-    case "handleResetPwd":
-      handleResetPwd(row);
-      break;
-    case "handleAuthRole":
-      handleAuthRole(row);
-      break;
-    default:
-      break;
-  }
 }
 /** 跳转角色分配 */
 function handleAuthRole(row) {
@@ -761,7 +729,7 @@ function handleResetPwd(row) {
     })
     .catch(() => {});
 }
-/** 选择条数  */
+/** 选择条数 */
 function handleSelectionChange(selection) {
   ids.value = selection.map((item) => item.userId);
   single.value = selection.length != 1;
@@ -771,7 +739,6 @@ function handleSelectionChange(selection) {
 function handleImport() {
   upload.title = "用户导入";
   upload.open = true;
-  upload.selectedFile = null;
 }
 /** 下载模板操作 */
 function importTemplate() {
@@ -890,7 +857,6 @@ function submitForm() {
     }
   });
 }
-
 onMounted(() => {
   getDeptTree();
   getList();

@@ -1,12 +1,8 @@
-from typing import Any, Union
-
 from sqlalchemy.ext.asyncio import AsyncSession
-
-from common.constant import CommonConstant
-from common.vo import CrudResponseModel, PageModel
+from typing import List
+from config.constant import CommonConstant
 from exceptions.exception import ServiceException
-from module_admin.dao.role_dao import RoleDao
-from module_admin.dao.user_dao import UserDao
+from module_admin.entity.vo.common_vo import CrudResponseModel
 from module_admin.entity.vo.role_vo import (
     AddRoleModel,
     DeleteRoleModel,
@@ -17,8 +13,11 @@ from module_admin.entity.vo.role_vo import (
     RolePageQueryModel,
 )
 from module_admin.entity.vo.user_vo import UserInfoModel, UserRolePageQueryModel
+from module_admin.dao.role_dao import RoleDao
+from module_admin.dao.user_dao import UserDao
 from utils.common_util import CamelCaseUtil
 from utils.excel_util import ExcelUtil
+from utils.page_util import PageResponseModel
 
 
 class RoleService:
@@ -27,7 +26,7 @@ class RoleService:
     """
 
     @classmethod
-    async def get_role_select_option_services(cls, query_db: AsyncSession) -> list[dict[str, Any]]:
+    async def get_role_select_option_services(cls, query_db: AsyncSession):
         """
         获取角色列表不分页信息service
 
@@ -39,7 +38,7 @@ class RoleService:
         return CamelCaseUtil.transform_result(role_list_result)
 
     @classmethod
-    async def get_role_dept_tree_services(cls, query_db: AsyncSession, role_id: int) -> RoleDeptQueryModel:
+    async def get_role_dept_tree_services(cls, query_db: AsyncSession, role_id: int):
         """
         根据角色id获取部门树信息service
 
@@ -57,7 +56,7 @@ class RoleService:
     @classmethod
     async def get_role_list_services(
         cls, query_db: AsyncSession, query_object: RolePageQueryModel, data_scope_sql: str, is_page: bool = False
-    ) -> Union[PageModel, list[dict[str, Any]]]:
+    ):
         """
         获取角色列表信息service
 
@@ -72,7 +71,7 @@ class RoleService:
         return role_list_result
 
     @classmethod
-    async def check_role_allowed_services(cls, check_role: RoleModel) -> CrudResponseModel:
+    async def check_role_allowed_services(cls, check_role: RoleModel):
         """
         校验角色是否允许操作service
 
@@ -81,10 +80,11 @@ class RoleService:
         """
         if check_role.admin:
             raise ServiceException(message='不允许操作超级管理员角色')
-        return CrudResponseModel(is_success=True, message='校验通过')
+        else:
+            return CrudResponseModel(is_success=True, message='校验通过')
 
     @classmethod
-    async def check_role_data_scope_services(cls, query_db: AsyncSession, role_ids: str, data_scope_sql: str) -> None:
+    async def check_role_data_scope_services(cls, query_db: AsyncSession, role_ids: str, data_scope_sql: str):
         """
         校验角色是否有数据权限service
 
@@ -101,10 +101,11 @@ class RoleService:
                 )
                 if roles:
                     continue
-                raise ServiceException(message='没有权限访问角色数据')
+                else:
+                    raise ServiceException(message='没有权限访问角色数据')
 
     @classmethod
-    async def check_role_name_unique_services(cls, query_db: AsyncSession, page_object: RoleModel) -> bool:
+    async def check_role_name_unique_services(cls, query_db: AsyncSession, page_object: RoleModel):
         """
         校验角色名称是否唯一service
 
@@ -119,7 +120,7 @@ class RoleService:
         return CommonConstant.UNIQUE
 
     @classmethod
-    async def check_role_key_unique_services(cls, query_db: AsyncSession, page_object: RoleModel) -> bool:
+    async def check_role_key_unique_services(cls, query_db: AsyncSession, page_object: RoleModel):
         """
         校验角色权限字符是否唯一service
 
@@ -134,7 +135,7 @@ class RoleService:
         return CommonConstant.UNIQUE
 
     @classmethod
-    async def add_role_services(cls, query_db: AsyncSession, page_object: AddRoleModel) -> CrudResponseModel:
+    async def add_role_services(cls, query_db: AsyncSession, page_object: AddRoleModel):
         """
         新增角色信息service
 
@@ -145,22 +146,23 @@ class RoleService:
         add_role = RoleModel(**page_object.model_dump(by_alias=True))
         if not await cls.check_role_name_unique_services(query_db, page_object):
             raise ServiceException(message=f'新增角色{page_object.role_name}失败，角色名称已存在')
-        if not await cls.check_role_key_unique_services(query_db, page_object):
+        elif not await cls.check_role_key_unique_services(query_db, page_object):
             raise ServiceException(message=f'新增角色{page_object.role_name}失败，角色权限已存在')
-        try:
-            add_result = await RoleDao.add_role_dao(query_db, add_role)
-            role_id = add_result.role_id
-            if page_object.menu_ids:
-                for menu in page_object.menu_ids:
-                    await RoleDao.add_role_menu_dao(query_db, RoleMenuModel(roleId=role_id, menuId=menu))
-            await query_db.commit()
-            return CrudResponseModel(is_success=True, message='新增成功')
-        except Exception as e:
-            await query_db.rollback()
-            raise e
+        else:
+            try:
+                add_result = await RoleDao.add_role_dao(query_db, add_role)
+                role_id = add_result.role_id
+                if page_object.menu_ids:
+                    for menu in page_object.menu_ids:
+                        await RoleDao.add_role_menu_dao(query_db, RoleMenuModel(roleId=role_id, menuId=menu))
+                await query_db.commit()
+                return CrudResponseModel(is_success=True, message='新增成功')
+            except Exception as e:
+                await query_db.rollback()
+                raise e
 
     @classmethod
-    async def edit_role_services(cls, query_db: AsyncSession, page_object: AddRoleModel) -> CrudResponseModel:
+    async def edit_role_services(cls, query_db: AsyncSession, page_object: AddRoleModel):
         """
         编辑角色信息service
 
@@ -178,7 +180,7 @@ class RoleService:
             if page_object.type != 'status':
                 if not await cls.check_role_name_unique_services(query_db, page_object):
                     raise ServiceException(message=f'修改角色{page_object.role_name}失败，角色名称已存在')
-                if not await cls.check_role_key_unique_services(query_db, page_object):
+                elif not await cls.check_role_key_unique_services(query_db, page_object):
                     raise ServiceException(message=f'修改角色{page_object.role_name}失败，角色权限已存在')
             try:
                 await RoleDao.edit_role_dao(query_db, edit_role)
@@ -198,7 +200,7 @@ class RoleService:
             raise ServiceException(message='角色不存在')
 
     @classmethod
-    async def role_datascope_services(cls, query_db: AsyncSession, page_object: AddRoleModel) -> CrudResponseModel:
+    async def role_datascope_services(cls, query_db: AsyncSession, page_object: AddRoleModel):
         """
         分配角色数据权限service
 
@@ -226,7 +228,7 @@ class RoleService:
             raise ServiceException(message='角色不存在')
 
     @classmethod
-    async def delete_role_services(cls, query_db: AsyncSession, page_object: DeleteRoleModel) -> CrudResponseModel:
+    async def delete_role_services(cls, query_db: AsyncSession, page_object: DeleteRoleModel):
         """
         删除角色信息service
 
@@ -241,11 +243,9 @@ class RoleService:
                     role = await cls.role_detail_services(query_db, int(role_id))
                     if (await RoleDao.count_user_role_dao(query_db, int(role_id))) > 0:
                         raise ServiceException(message=f'角色{role.role_name}已分配,不能删除')
-                    role_id_dict = {
-                        'roleId': role_id,
-                        'updateBy': page_object.update_by,
-                        'updateTime': page_object.update_time,
-                    }
+                    role_id_dict = dict(
+                        roleId=role_id, updateBy=page_object.update_by, updateTime=page_object.update_time
+                    )
                     await RoleDao.delete_role_menu_dao(query_db, RoleMenuModel(**role_id_dict))
                     await RoleDao.delete_role_dept_dao(query_db, RoleDeptModel(**role_id_dict))
                     await RoleDao.delete_role_dao(query_db, RoleModel(**role_id_dict))
@@ -258,7 +258,7 @@ class RoleService:
             raise ServiceException(message='传入角色id为空')
 
     @classmethod
-    async def role_detail_services(cls, query_db: AsyncSession, role_id: int) -> RoleModel:
+    async def role_detail_services(cls, query_db: AsyncSession, role_id: int):
         """
         获取角色详细信息service
 
@@ -267,12 +267,15 @@ class RoleService:
         :return: 角色id对应的信息
         """
         role = await RoleDao.get_role_detail_by_id(query_db, role_id=role_id)
-        result = RoleModel(**CamelCaseUtil.transform_result(role)) if role else RoleModel()
+        if role:
+            result = RoleModel(**CamelCaseUtil.transform_result(role))
+        else:
+            result = RoleModel(**dict())
 
         return result
 
     @staticmethod
-    async def export_role_list_services(role_list: list) -> bytes:
+    async def export_role_list_services(role_list: List):
         """
         导出角色列表信息service
 
@@ -305,7 +308,7 @@ class RoleService:
     @classmethod
     async def get_role_user_allocated_list_services(
         cls, query_db: AsyncSession, page_object: UserRolePageQueryModel, data_scope_sql: str, is_page: bool = False
-    ) -> PageModel:
+    ):
         """
         根据角色id获取已分配用户列表
 
@@ -318,7 +321,7 @@ class RoleService:
         query_user_list = await UserDao.get_user_role_allocated_list_by_role_id(
             query_db, page_object, data_scope_sql, is_page
         )
-        allocated_list = PageModel[UserInfoModel](
+        allocated_list = PageResponseModel(
             **{
                 **query_user_list.model_dump(by_alias=True),
                 'rows': [UserInfoModel(**row) for row in query_user_list.rows],
@@ -330,7 +333,7 @@ class RoleService:
     @classmethod
     async def get_role_user_unallocated_list_services(
         cls, query_db: AsyncSession, page_object: UserRolePageQueryModel, data_scope_sql: str, is_page: bool = False
-    ) -> PageModel:
+    ):
         """
         根据角色id获取未分配用户列表
 
@@ -343,7 +346,7 @@ class RoleService:
         query_user_list = await UserDao.get_user_role_unallocated_list_by_role_id(
             query_db, page_object, data_scope_sql, is_page
         )
-        unallocated_list = PageModel[UserInfoModel](
+        unallocated_list = PageResponseModel(
             **{
                 **query_user_list.model_dump(by_alias=True),
                 'rows': [UserInfoModel(**row) for row in query_user_list.rows],

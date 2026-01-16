@@ -1,11 +1,10 @@
 from copy import deepcopy
-from datetime import date, datetime
-from typing import Any, Union
-
+from datetime import datetime
 from dateutil.parser import parse
+from typing import Dict, List, Union
 
 
-def object_format_datetime(obj: Any) -> Any:
+def object_format_datetime(obj):
     """
     :param obj: 输入一个对象
     :return:对目标对象所有datetime类型的属性格式化
@@ -17,7 +16,7 @@ def object_format_datetime(obj: Any) -> Any:
     return obj
 
 
-def list_format_datetime(lst: list[Any]) -> list[Any]:
+def list_format_datetime(lst):
     """
     :param lst: 输入一个嵌套对象的列表
     :return: 对目标列表中所有对象的datetime类型的属性格式化
@@ -30,7 +29,7 @@ def list_format_datetime(lst: list[Any]) -> list[Any]:
     return lst
 
 
-def format_datetime_dict_list(dicts: list[dict]) -> list[dict]:
+def format_datetime_dict_list(dicts):
     """
     递归遍历嵌套字典，并将 datetime 值转换为字符串格式
 
@@ -62,27 +61,27 @@ class TimeFormatUtil:
     """
 
     @classmethod
-    def format_time(cls, time_info: Union[str, datetime], fmt: str = '%Y-%m-%d %H:%M:%S') -> str:
+    def format_time(cls, time_info: Union[str, datetime], format: str = '%Y-%m-%d %H:%M:%S'):
         """
         格式化时间字符串或datetime对象为指定格式
 
         :param time_info: 时间字符串或datetime对象
-        :param fmt: 格式化格式，默认为'%Y-%m-%d %H:%M:%S'
+        :param format: 格式化格式，默认为'%Y-%m-%d %H:%M:%S'
         :return: 格式化后的时间字符串
         """
         if isinstance(time_info, datetime):
-            format_date = time_info.strftime(fmt)
+            format_date = time_info.strftime(format)
         else:
             try:
                 date = parse(time_info)
-                format_date = date.strftime(fmt)
+                format_date = date.strftime(format)
             except Exception:
                 format_date = time_info
 
         return format_date
 
     @classmethod
-    def parse_date(cls, time_str: str) -> Union[date, str]:
+    def parse_date(cls, time_str: str):
         """
         解析时间字符串提取日期部分
 
@@ -96,44 +95,44 @@ class TimeFormatUtil:
             return time_str
 
     @classmethod
-    def format_time_dict(cls, time_dict: dict, fmt: str = '%Y-%m-%d %H:%M:%S') -> dict:
+    def format_time_dict(cls, time_dict: Dict, format: str = '%Y-%m-%d %H:%M:%S'):
         """
         格式化时间字典
 
         :param time_dict: 时间字典
-        :param fmt: 格式化格式，默认为'%Y-%m-%d %H:%M:%S'
+        :param format: 格式化格式，默认为'%Y-%m-%d %H:%M:%S'
         :return: 格式化后的时间字典
         """
         copy_time_dict = deepcopy(time_dict)
         for k, v in copy_time_dict.items():
             if isinstance(v, (str, datetime)):
-                copy_time_dict[k] = cls.format_time(v, fmt)
+                copy_time_dict[k] = cls.format_time(v, format)
             elif isinstance(v, dict):
-                copy_time_dict[k] = cls.format_time_dict(v, fmt)
+                copy_time_dict[k] = cls.format_time_dict(v, format)
             elif isinstance(v, list):
-                copy_time_dict[k] = cls.format_time_list(v, fmt)
+                copy_time_dict[k] = cls.format_time_list(v, format)
             else:
                 copy_time_dict[k] = v
 
         return copy_time_dict
 
     @classmethod
-    def format_time_list(cls, time_list: list, fmt: str = '%Y-%m-%d %H:%M:%S') -> list:
+    def format_time_list(cls, time_list: List, format: str = '%Y-%m-%d %H:%M:%S'):
         """
         格式化时间列表
 
         :param time_list: 时间列表
-        :param fmt: 格式化格式，默认为'%Y-%m-%d %H:%M:%S'
+        :param format: 格式化格式，默认为'%Y-%m-%d %H:%M:%S'
         :return: 格式化后的时间列表
         """
         format_time_list = []
         for item in time_list:
             if isinstance(item, (str, datetime)):
-                format_item = cls.format_time(item, fmt)
+                format_item = cls.format_time(item, format)
             elif isinstance(item, dict):
-                format_item = cls.format_time_dict(item, fmt)
+                format_item = cls.format_time_dict(item, format)
             elif isinstance(item, list):
-                format_item = cls.format_time_list(item, fmt)
+                format_item = cls.format_time_list(item, format)
             else:
                 format_item = item
 

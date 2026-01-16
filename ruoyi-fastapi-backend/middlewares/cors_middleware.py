@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 
-def add_cors_middleware(app: FastAPI) -> None:
+def add_cors_middleware(app: FastAPI):
     """
     添加跨域中间件
 

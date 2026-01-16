@@ -1,13 +1,11 @@
-from typing import Any, Union
-
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
-
-from common.constant import CommonConstant, JobConstant
-from common.vo import CrudResponseModel, PageModel
+from typing import List
+from config.constant import CommonConstant, JobConstant
 from config.get_scheduler import SchedulerUtil
 from exceptions.exception import ServiceException
 from module_admin.dao.job_dao import JobDao
+from module_admin.entity.vo.common_vo import CrudResponseModel
 from module_admin.entity.vo.job_vo import DeleteJobModel, EditJobModel, JobModel, JobPageQueryModel
 from module_admin.service.dict_service import DictDataService
 from utils.common_util import CamelCaseUtil
@@ -24,7 +22,7 @@ class JobService:
     @classmethod
     async def get_job_list_services(
         cls, query_db: AsyncSession, query_object: JobPageQueryModel, is_page: bool = False
-    ) -> Union[PageModel, list[dict[str, Any]]]:
+    ):
         """
         获取定时任务列表信息service
 
@@ -38,7 +36,7 @@ class JobService:
         return job_list_result
 
     @classmethod
-    async def check_job_unique_services(cls, query_db: AsyncSession, page_object: JobModel) -> bool:
+    async def check_job_unique_services(cls, query_db: AsyncSession, page_object: JobModel):
         """
         校验定时任务是否存在service
 
@@ -53,7 +51,7 @@ class JobService:
         return CommonConstant.UNIQUE
 
     @classmethod
-    async def add_job_services(cls, query_db: AsyncSession, page_object: JobModel) -> CrudResponseModel:
+    async def add_job_services(cls, query_db: AsyncSession, page_object: JobModel):
         """
         新增定时任务信息service
 
@@ -63,46 +61,38 @@ class JobService:
         """
         if not CronUtil.validate_cron_expression(page_object.cron_expression):
             raise ServiceException(message=f'新增定时任务{page_object.job_name}失败，Cron表达式不正确')
-        if StringUtil.contains_ignore_case(page_object.invoke_target, CommonConstant.LOOKUP_RMI):
+        elif StringUtil.contains_ignore_case(page_object.invoke_target, CommonConstant.LOOKUP_RMI):
             raise ServiceException(message=f'新增定时任务{page_object.job_name}失败，目标字符串不允许rmi调用')
-        if StringUtil.contains_any_ignore_case(
+        elif StringUtil.contains_any_ignore_case(
             page_object.invoke_target, [CommonConstant.LOOKUP_LDAP, CommonConstant.LOOKUP_LDAPS]
         ):
             raise ServiceException(message=f'新增定时任务{page_object.job_name}失败，目标字符串不允许ldap(s)调用')
-        if StringUtil.contains_any_ignore_case(page_object.invoke_target, [CommonConstant.HTTP, CommonConstant.HTTPS]):
+        elif StringUtil.contains_any_ignore_case(
+            page_object.invoke_target, [CommonConstant.HTTP, CommonConstant.HTTPS]
+        ):
             raise ServiceException(message=f'新增定时任务{page_object.job_name}失败，目标字符串不允许http(s)调用')
-        if StringUtil.startswith_any_case(page_object.invoke_target, JobConstant.JOB_ERROR_LIST):
+        elif StringUtil.startswith_any_case(page_object.invoke_target, JobConstant.JOB_ERROR_LIST):
             raise ServiceException(message=f'新增定时任务{page_object.job_name}失败，目标字符串存在违规')
-        if not StringUtil.startswith_any_case(page_object.invoke_target, JobConstant.JOB_WHITE_LIST):
+        elif not StringUtil.startswith_any_case(page_object.invoke_target, JobConstant.JOB_WHITE_LIST):
             raise ServiceException(message=f'新增定时任务{page_object.job_name}失败，目标字符串不在白名单内')
-        if not await cls.check_job_unique_services(query_db, page_object):
+        elif not await cls.check_job_unique_services(query_db, page_object):
             raise ServiceException(message=f'新增定时任务{page_object.job_name}失败，定时任务已存在')
-        try:
-            add_job = await JobDao.add_job_dao(query_db, page_object)
-            job_info = await cls.job_detail_services(query_db, add_job.job_id)
-            if job_info.status == '0':
-                SchedulerUtil.add_scheduler_job(job_info=job_info)
-            await query_db.commit()
-            result = {'is_success': True, 'message': '新增成功'}
-        except Exception as e:
-            await query_db.rollback()
-            raise e
+        else:
+            try:
+                add_job = await JobDao.add_job_dao(query_db, page_object)
+                job_info = await cls.job_detail_services(query_db, add_job.job_id)
+                if job_info.status == '0':
+                    SchedulerUtil.add_scheduler_job(job_info=job_info)
+                await query_db.commit()
+                result = dict(is_success=True, message='新增成功')
+            except Exception as e:
+                await query_db.rollback()
+                raise e
 
         return CrudResponseModel(**result)
 
     @classmethod
-    def _deal_edit_job(cls, page_object: EditJobModel, edit_job: dict[str, Any]) -> None:
-        """
-        处理编辑定时任务字典
-
-        :param page_object: 编辑定时任务对象
-        :param edit_job: 编辑定时任务字典
-        """
-        if page_object.type == 'status':
-            del edit_job['type']
-
-    @classmethod
-    async def edit_job_services(cls, query_db: AsyncSession, page_object: EditJobModel) -> CrudResponseModel:
+    async def edit_job_services(cls, query_db: AsyncSession, page_object: EditJobModel):
         """
         编辑定时任务信息service
 
@@ -111,31 +101,32 @@ class JobService:
         :return: 编辑定时任务校验结果
         """
         edit_job = page_object.model_dump(exclude_unset=True)
-        cls._deal_edit_job(page_object, edit_job)
+        if page_object.type == 'status':
+            del edit_job['type']
         job_info = await cls.job_detail_services(query_db, page_object.job_id)
         if job_info:
             if page_object.type != 'status':
                 if not CronUtil.validate_cron_expression(page_object.cron_expression):
                     raise ServiceException(message=f'修改定时任务{page_object.job_name}失败，Cron表达式不正确')
-                if StringUtil.contains_ignore_case(page_object.invoke_target, CommonConstant.LOOKUP_RMI):
+                elif StringUtil.contains_ignore_case(page_object.invoke_target, CommonConstant.LOOKUP_RMI):
                     raise ServiceException(message=f'修改定时任务{page_object.job_name}失败，目标字符串不允许rmi调用')
-                if StringUtil.contains_any_ignore_case(
+                elif StringUtil.contains_any_ignore_case(
                     page_object.invoke_target, [CommonConstant.LOOKUP_LDAP, CommonConstant.LOOKUP_LDAPS]
                 ):
                     raise ServiceException(
                         message=f'修改定时任务{page_object.job_name}失败，目标字符串不允许ldap(s)调用'
                     )
-                if StringUtil.contains_any_ignore_case(
+                elif StringUtil.contains_any_ignore_case(
                     page_object.invoke_target, [CommonConstant.HTTP, CommonConstant.HTTPS]
                 ):
                     raise ServiceException(
                         message=f'修改定时任务{page_object.job_name}失败，目标字符串不允许http(s)调用'
                     )
-                if StringUtil.startswith_any_case(page_object.invoke_target, JobConstant.JOB_ERROR_LIST):
+                elif StringUtil.startswith_any_case(page_object.invoke_target, JobConstant.JOB_ERROR_LIST):
                     raise ServiceException(message=f'修改定时任务{page_object.job_name}失败，目标字符串存在违规')
-                if not StringUtil.startswith_any_case(page_object.invoke_target, JobConstant.JOB_WHITE_LIST):
+                elif not StringUtil.startswith_any_case(page_object.invoke_target, JobConstant.JOB_WHITE_LIST):
                     raise ServiceException(message=f'修改定时任务{page_object.job_name}失败，目标字符串不在白名单内')
-                if not await cls.check_job_unique_services(query_db, page_object):
+                elif not await cls.check_job_unique_services(query_db, page_object):
                     raise ServiceException(message=f'修改定时任务{page_object.job_name}失败，定时任务已存在')
             try:
                 await JobDao.edit_job_dao(query_db, edit_job, job_info)
@@ -152,7 +143,7 @@ class JobService:
             raise ServiceException(message='定时任务不存在')
 
     @classmethod
-    async def execute_job_once_services(cls, query_db: AsyncSession, page_object: JobModel) -> CrudResponseModel:
+    async def execute_job_once_services(cls, query_db: AsyncSession, page_object: JobModel):
         """
         执行一次定时任务service
 
@@ -165,10 +156,11 @@ class JobService:
         if job_info:
             SchedulerUtil.execute_scheduler_job_once(job_info=job_info)
             return CrudResponseModel(is_success=True, message='执行成功')
-        raise ServiceException(message='定时任务不存在')
+        else:
+            raise ServiceException(message='定时任务不存在')
 
     @classmethod
-    async def delete_job_services(cls, query_db: AsyncSession, page_object: DeleteJobModel) -> CrudResponseModel:
+    async def delete_job_services(cls, query_db: AsyncSession, page_object: DeleteJobModel):
         """
         删除定时任务信息service
 
@@ -191,7 +183,7 @@ class JobService:
             raise ServiceException(message='传入定时任务id为空')
 
     @classmethod
-    async def job_detail_services(cls, query_db: AsyncSession, job_id: int) -> JobModel:
+    async def job_detail_services(cls, query_db: AsyncSession, job_id: int):
         """
         获取定时任务详细信息service
 
@@ -200,12 +192,15 @@ class JobService:
         :return: 定时任务id对应的信息
         """
         job = await JobDao.get_job_detail_by_id(query_db, job_id=job_id)
-        result = JobModel(**CamelCaseUtil.transform_result(job)) if job else JobModel()
+        if job:
+            result = JobModel(**CamelCaseUtil.transform_result(job))
+        else:
+            result = JobModel(**dict())
 
         return result
 
     @staticmethod
-    async def export_job_list_services(request: Request, job_list: list) -> bytes:
+    async def export_job_list_services(request: Request, job_list: List):
         """
         导出定时任务信息service
 
@@ -236,13 +231,13 @@ class JobService:
         job_group_list = await DictDataService.query_dict_data_list_from_cache_services(
             request.app.state.redis, dict_type='sys_job_group'
         )
-        job_group_option = [{'label': item.get('dictLabel'), 'value': item.get('dictValue')} for item in job_group_list]
+        job_group_option = [dict(label=item.get('dictLabel'), value=item.get('dictValue')) for item in job_group_list]
         job_group_option_dict = {item.get('value'): item for item in job_group_option}
         job_executor_list = await DictDataService.query_dict_data_list_from_cache_services(
             request.app.state.redis, dict_type='sys_job_executor'
         )
         job_executor_option = [
-            {'label': item.get('dictLabel'), 'value': item.get('dictValue')} for item in job_executor_list
+            dict(label=item.get('dictLabel'), value=item.get('dictValue')) for item in job_executor_list
         ]
         job_executor_option_dict = {item.get('value'): item for item in job_executor_option}
 
@@ -251,9 +246,9 @@ class JobService:
                 item['status'] = '正常'
             else:
                 item['status'] = '暂停'
-            if str(item.get('jobGroup')) in job_group_option_dict:
+            if str(item.get('jobGroup')) in job_group_option_dict.keys():
                 item['jobGroup'] = job_group_option_dict.get(str(item.get('jobGroup'))).get('label')
-            if str(item.get('jobExecutor')) in job_executor_option_dict:
+            if str(item.get('jobExecutor')) in job_executor_option_dict.keys():
                 item['jobExecutor'] = job_executor_option_dict.get(str(item.get('jobExecutor'))).get('label')
             if item.get('misfirePolicy') == '1':
                 item['misfirePolicy'] = '立即执行'

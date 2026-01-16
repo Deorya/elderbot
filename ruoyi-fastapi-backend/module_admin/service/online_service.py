@@ -1,12 +1,9 @@
-from typing import Any
-
 import jwt
 from fastapi import Request
-
-from common.enums import RedisInitKeyConfig
-from common.vo import CrudResponseModel
-from config.env import AppConfig, JwtConfig
+from config.enums import RedisInitKeyConfig
+from config.env import JwtConfig
 from exceptions.exception import ServiceException
+from module_admin.entity.vo.common_vo import CrudResponseModel
 from module_admin.entity.vo.online_vo import DeleteOnlineModel, OnlineQueryModel
 from utils.common_util import CamelCaseUtil
 
@@ -17,7 +14,7 @@ class OnlineService:
     """
 
     @classmethod
-    async def get_online_list_services(cls, request: Request, query_object: OnlineQueryModel) -> list[dict[str, Any]]:
+    async def get_online_list_services(cls, request: Request, query_object: OnlineQueryModel):
         """
         获取在线用户表信息service
 
@@ -32,16 +29,16 @@ class OnlineService:
         online_info_list = []
         for item in access_token_values_list:
             payload = jwt.decode(item, JwtConfig.jwt_secret_key, algorithms=[JwtConfig.jwt_algorithm])
-            online_dict = {
-                'token_id': payload.get('session_id') if AppConfig.app_same_time_login else payload.get('user_id'),
-                'user_name': payload.get('user_name'),
-                'dept_name': payload.get('dept_name'),
-                'ipaddr': payload.get('login_info').get('ipaddr'),
-                'login_location': payload.get('login_info').get('loginLocation'),
-                'browser': payload.get('login_info').get('browser'),
-                'os': payload.get('login_info').get('os'),
-                'login_time': payload.get('login_info').get('loginTime'),
-            }
+            online_dict = dict(
+                token_id=payload.get('session_id'),
+                user_name=payload.get('user_name'),
+                dept_name=payload.get('dept_name'),
+                ipaddr=payload.get('login_info').get('ipaddr'),
+                login_location=payload.get('login_info').get('loginLocation'),
+                browser=payload.get('login_info').get('browser'),
+                os=payload.get('login_info').get('os'),
+                login_time=payload.get('login_info').get('loginTime'),
+            )
             if query_object.user_name and not query_object.ipaddr:
                 if query_object.user_name == payload.get('user_name'):
                     online_info_list = [online_dict]
@@ -62,7 +59,7 @@ class OnlineService:
         return CamelCaseUtil.transform_result(online_info_list)
 
     @classmethod
-    async def delete_online_services(cls, request: Request, page_object: DeleteOnlineModel) -> CrudResponseModel:
+    async def delete_online_services(cls, request: Request, page_object: DeleteOnlineModel):
         """
         强退在线用户信息service
 
@@ -75,4 +72,5 @@ class OnlineService:
             for token_id in token_id_list:
                 await request.app.state.redis.delete(f'{RedisInitKeyConfig.ACCESS_TOKEN.key}:{token_id}')
             return CrudResponseModel(is_success=True, message='强退成功')
-        raise ServiceException(message='传入session_id为空')
+        else:
+            raise ServiceException(message='传入session_id为空')

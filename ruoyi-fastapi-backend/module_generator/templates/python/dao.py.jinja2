@@ -7,15 +7,11 @@
 from datetime import datetime, time
 {% endif %}
 {% endfor %}
-from typing import Any, Union
-
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 {% if table.sub %}
 from sqlalchemy.orm import selectinload
 {% endif %}
-
-from common.vo import PageModel
 {% if table.sub %}
 from {{ packageName }}.entity.do.{{ businessName }}_do import {{ ClassName }}, {{ subClassName }}
 from {{ packageName }}.entity.vo.{{ businessName }}_vo import {{ BusinessName }}Model, {{ BusinessName }}PageQueryModel, {{ subTable.business_name | capitalize }}Model
@@ -32,7 +28,7 @@ class {{ BusinessName }}Dao:
     """
 
     @classmethod
-    async def get_{{ businessName }}_detail_by_id(cls, db: AsyncSession, {{ pk_field }}: int) -> Union[{{ ClassName }}, None]:
+    async def get_{{ businessName }}_detail_by_id(cls, db: AsyncSession, {{ pk_field }}: int):
         """
         根据{{ pk_field_comment }}获取{{ functionName }}详细信息
 
@@ -61,7 +57,7 @@ class {{ BusinessName }}Dao:
         return {{ businessName }}_info
 
     @classmethod
-    async def get_{{ businessName }}_detail_by_info(cls, db: AsyncSession, {{ businessName }}: {{ BusinessName }}Model) -> Union[{{ ClassName }}, None]:
+    async def get_{{ businessName }}_detail_by_info(cls, db: AsyncSession, {{ businessName }}: {{ BusinessName }}Model):
         """
         根据{{ functionName }}参数获取{{ functionName }}信息
 
@@ -88,9 +84,7 @@ class {{ BusinessName }}Dao:
         return {{ businessName }}_info
 
     @classmethod
-    async def get_{{ businessName }}_list(
-        cls, db: AsyncSession, query_object: {{ BusinessName }}PageQueryModel, is_page: bool = False
-    ) -> Union[PageModel, list[dict[str, Any]]]:
+    async def get_{{ businessName }}_list(cls, db: AsyncSession, query_object: {{ BusinessName }}PageQueryModel, is_page: bool = False):
         """
         根据查询参数获取{{ functionName }}列表信息
 
@@ -138,14 +132,12 @@ class {{ BusinessName }}Dao:
             .order_by({{ ClassName }}.{{ pk_field }})
             .distinct()
         )
-        {{ businessName }}_list: Union[PageModel, list[dict[str, Any]]] = await PageUtil.paginate(
-            db, query, query_object.page_num, query_object.page_size, is_page
-        )
+        {{ businessName }}_list = await PageUtil.paginate(db, query, query_object.page_num, query_object.page_size, is_page)
 
         return {{ businessName }}_list
 
     @classmethod
-    async def add_{{ businessName }}_dao(cls, db: AsyncSession, {{ businessName }}: {{ BusinessName }}Model) -> {{ ClassName }}:
+    async def add_{{ businessName }}_dao(cls, db: AsyncSession, {{ businessName }}: {{ BusinessName }}Model):
         """
         新增{{ functionName }}数据库操作
 
@@ -160,7 +152,7 @@ class {{ BusinessName }}Dao:
         return db_{{ businessName }}
 
     @classmethod
-    async def edit_{{ businessName }}_dao(cls, db: AsyncSession, {{ businessName }}: dict) -> None:
+    async def edit_{{ businessName }}_dao(cls, db: AsyncSession, {{ businessName }}: dict):
         """
         编辑{{ functionName }}数据库操作
 
@@ -171,7 +163,7 @@ class {{ BusinessName }}Dao:
         await db.execute(update({{ ClassName }}), [{{ businessName }}])
 
     @classmethod
-    async def delete_{{ businessName }}_dao(cls, db: AsyncSession, {{ businessName }}: {{ BusinessName }}Model) -> None:
+    async def delete_{{ businessName }}_dao(cls, db: AsyncSession, {{ businessName }}: {{ BusinessName }}Model):
         """
         删除{{ functionName }}数据库操作
 
@@ -183,7 +175,7 @@ class {{ BusinessName }}Dao:
 
     {% if table.sub %}
     @classmethod
-    async def add_{{ subTable.business_name }}_dao(cls, db: AsyncSession, {{ subTable.business_name }}: {{ subTable.business_name | capitalize }}Model) -> {{ subClassName }}:
+    async def add_{{ subTable.business_name }}_dao(cls, db: AsyncSession, {{ subTable.business_name }}: {{ subTable.business_name | capitalize }}Model):
         """
         新增{{ subTable.function_name }}数据库操作
 
@@ -198,7 +190,7 @@ class {{ BusinessName }}Dao:
         return db_{{ subTable.business_name }}
 
     @classmethod
-    async def edit_{{ subTable.business_name }}_dao(cls, db: AsyncSession, {{ subTable.business_name }}: dict) -> None:
+    async def edit_{{ subTable.business_name }}_dao(cls, db: AsyncSession, {{ subTable.business_name }}: dict):
         """
         编辑{{ subTable.function_name }}数据库操作
 
@@ -209,7 +201,7 @@ class {{ BusinessName }}Dao:
         await db.execute(update({{ subClassName }}), [{{ subTable.business_name }}])
 
     @classmethod
-    async def delete_{{ subTable.business_name }}_dao(cls, db: AsyncSession, {{ subTable.business_name }}: {{ subTable.business_name | capitalize }}Model) -> None:
+    async def delete_{{ subTable.business_name }}_dao(cls, db: AsyncSession, {{ subTable.business_name }}: {{ subTable.business_name | capitalize }}Model):
         """
         删除{{ subTable.function_name }}数据库操作
 

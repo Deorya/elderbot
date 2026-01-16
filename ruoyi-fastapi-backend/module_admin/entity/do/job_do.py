@@ -1,7 +1,5 @@
 from datetime import datetime
-
-from sqlalchemy import CHAR, DOUBLE, BigInteger, Column, DateTime, Float, Index, LargeBinary, String, Unicode
-
+from sqlalchemy import BigInteger, CHAR, Column, DateTime, DOUBLE, Index, LargeBinary, String
 from config.database import Base
 from config.env import DataBaseConfig
 from utils.common_util import SqlalchemyUtil
@@ -67,11 +65,9 @@ class ApschedulerJobs(Base):
 
     __tablename__ = 'apscheduler_jobs'
 
-    id = Column(Unicode(191), primary_key=True, nullable=False)
+    id = Column(String(191), primary_key=True, nullable=False)
     next_run_time = Column(
-        DOUBLE if DataBaseConfig.db_type == 'mysql' else Float(25),
-        nullable=True,
-        server_default=SqlalchemyUtil.get_server_default_null(DataBaseConfig.db_type, False),
+        DOUBLE, nullable=True, server_default=SqlalchemyUtil.get_server_default_null(DataBaseConfig.db_type, False)
     )
     job_state = Column(LargeBinary, nullable=False)
 

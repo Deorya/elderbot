@@ -1,14 +1,12 @@
 import json
 import os
 from datetime import datetime
-from typing import Any
-
 from jinja2 import Environment, FileSystemLoader
-
-from common.constant import GenConstant
+from typing import Dict, List, Set
+from config.constant import GenConstant
 from config.env import DataBaseConfig
 from exceptions.exception import ServiceWarning
-from module_generator.entity.vo.gen_vo import GenTableColumnModel, GenTableModel
+from module_generator.entity.vo.gen_vo import GenTableModel, GenTableColumnModel
 from utils.common_util import CamelCaseUtil, SnakeCaseUtil
 from utils.string_util import StringUtil
 
@@ -19,7 +17,7 @@ class TemplateInitializer:
     """
 
     @classmethod
-    def init_jinja2(cls) -> Environment:
+    def init_jinja2(cls):
         """
         初始化 Jinja2 模板引擎
 
@@ -42,7 +40,7 @@ class TemplateInitializer:
             )
             return env
         except Exception as e:
-            raise RuntimeError(f'初始化Jinja2模板引擎失败: {e}') from e
+            raise RuntimeError(f'初始化Jinja2模板引擎失败: {e}')
 
 
 class TemplateUtils:
@@ -56,7 +54,7 @@ class TemplateUtils:
     DEFAULT_PARENT_MENU_ID = '3'
 
     @classmethod
-    def prepare_context(cls, gen_table: GenTableModel) -> dict[str, Any]:
+    def prepare_context(cls, gen_table: GenTableModel):
         """
         准备模板变量
 
@@ -108,7 +106,7 @@ class TemplateUtils:
         return context
 
     @classmethod
-    def set_menu_context(cls, context: dict, gen_table: GenTableModel) -> None:
+    def set_menu_context(cls, context: Dict, gen_table: GenTableModel):
         """
         设置菜单上下文
 
@@ -121,7 +119,7 @@ class TemplateUtils:
         context['parentMenuId'] = cls.get_parent_menu_id(params_obj)
 
     @classmethod
-    def set_tree_context(cls, context: dict, gen_table: GenTableModel) -> None:
+    def set_tree_context(cls, context: Dict, gen_table: GenTableModel):
         """
         设置树形结构上下文
 
@@ -137,7 +135,7 @@ class TemplateUtils:
         context['expandColumn'] = cls.get_expand_column(gen_table)
 
     @classmethod
-    def set_sub_context(cls, context: dict, gen_table: GenTableModel) -> None:
+    def set_sub_context(cls, context: Dict, gen_table: GenTableModel):
         """
         设置子表上下文
 
@@ -159,7 +157,7 @@ class TemplateUtils:
         context['subclassName'] = sub_class_name.lower()
 
     @classmethod
-    def get_template_list(cls, tpl_category: str, tpl_web_type: str) -> list[str]:
+    def get_template_list(cls, tpl_category: str, tpl_web_type: str):
         """
         获取模板列表
 
@@ -189,7 +187,7 @@ class TemplateUtils:
         return templates
 
     @classmethod
-    def get_file_name(cls, template: list[str], gen_table: GenTableModel) -> str:
+    def get_file_name(cls, template: List[str], gen_table: GenTableModel):
         """
         根据模板生成文件名
 
@@ -206,24 +204,24 @@ class TemplateUtils:
 
         if 'controller.py.jinja2' in template:
             return f'{python_path}/controller/{business_name}_controller.py'
-        if 'dao.py.jinja2' in template:
+        elif 'dao.py.jinja2' in template:
             return f'{python_path}/dao/{business_name}_dao.py'
-        if 'do.py.jinja2' in template:
+        elif 'do.py.jinja2' in template:
             return f'{python_path}/entity/do/{business_name}_do.py'
-        if 'service.py.jinja2' in template:
+        elif 'service.py.jinja2' in template:
             return f'{python_path}/service/{business_name}_service.py'
-        if 'vo.py.jinja2' in template:
+        elif 'vo.py.jinja2' in template:
             return f'{python_path}/entity/vo/{business_name}_vo.py'
-        if 'sql.jinja2' in template:
+        elif 'sql.jinja2' in template:
             return f'{cls.BACKEND_PROJECT_PATH}/sql/{business_name}_menu.sql'
-        if 'api.js.jinja2' in template:
+        elif 'api.js.jinja2' in template:
             return f'{vue_path}/api/{module_name}/{business_name}.js'
-        if 'index.vue.jinja2' in template or 'index-tree.vue.jinja2' in template:
+        elif 'index.vue.jinja2' in template or 'index-tree.vue.jinja2' in template:
             return f'{vue_path}/views/{module_name}/{business_name}/index.vue'
         return ''
 
     @classmethod
-    def get_package_prefix(cls, package_name: str) -> str:
+    def get_package_prefix(cls, package_name: str):
         """
         获取包前缀
 
@@ -233,7 +231,7 @@ class TemplateUtils:
         return package_name[: package_name.rfind('.')]
 
     @classmethod
-    def get_vo_import_list(cls, gen_table: GenTableModel) -> list[str]:
+    def get_vo_import_list(cls, gen_table: GenTableModel):
         """
         获取vo模板导入包列表
 
@@ -257,7 +255,7 @@ class TemplateUtils:
         return cls.merge_same_imports(list(import_list), 'from datetime import')
 
     @classmethod
-    def get_do_import_list(cls, gen_table: GenTableModel) -> list[str]:
+    def get_do_import_list(cls, gen_table: GenTableModel):
         """
         获取do模板导入包列表
 
@@ -297,7 +295,7 @@ class TemplateUtils:
         return column_type
 
     @classmethod
-    def merge_same_imports(cls, imports: list[str], import_start: str) -> list[str]:
+    def merge_same_imports(cls, imports: List[str], import_start: str) -> List[str]:
         """
         合并相同的导入语句
 
@@ -321,7 +319,7 @@ class TemplateUtils:
         return merged_imports
 
     @classmethod
-    def get_dicts(cls, gen_table: GenTableModel) -> str:
+    def get_dicts(cls, gen_table: GenTableModel):
         """
         获取字典列表
 
@@ -336,7 +334,7 @@ class TemplateUtils:
         return ', '.join(dicts)
 
     @classmethod
-    def add_dicts(cls, dicts: set[str], columns: list[GenTableColumnModel]) -> None:
+    def add_dicts(cls, dicts: Set[str], columns: List[GenTableColumnModel]):
         """
         添加字典列表
 
@@ -355,7 +353,7 @@ class TemplateUtils:
                 dicts.add(f"'{column.dict_type}'")
 
     @classmethod
-    def get_permission_prefix(cls, module_name: str, business_name: str) -> str:
+    def get_permission_prefix(cls, module_name: str, business_name: str):
         """
         获取权限前缀
 
@@ -366,7 +364,7 @@ class TemplateUtils:
         return f'{module_name}:{business_name}'
 
     @classmethod
-    def get_parent_menu_id(cls, params_obj: dict) -> str:
+    def get_parent_menu_id(cls, params_obj: Dict):
         """
         获取上级菜单ID
 
@@ -378,7 +376,7 @@ class TemplateUtils:
         return cls.DEFAULT_PARENT_MENU_ID
 
     @classmethod
-    def get_tree_code(cls, params_obj: dict) -> str:
+    def get_tree_code(cls, params_obj: Dict):
         """
         获取树编码
 
@@ -390,7 +388,7 @@ class TemplateUtils:
         return ''
 
     @classmethod
-    def get_tree_parent_code(cls, params_obj: dict) -> str:
+    def get_tree_parent_code(cls, params_obj: Dict):
         """
         获取树父编码
 
@@ -402,7 +400,7 @@ class TemplateUtils:
         return ''
 
     @classmethod
-    def get_tree_name(cls, params_obj: dict) -> str:
+    def get_tree_name(cls, params_obj: Dict):
         """
         获取树名称
 
@@ -414,7 +412,7 @@ class TemplateUtils:
         return ''
 
     @classmethod
-    def get_expand_column(cls, gen_table: GenTableModel) -> int:
+    def get_expand_column(cls, gen_table: GenTableModel):
         """
         获取展开列
 
@@ -444,7 +442,7 @@ class TemplateUtils:
         return parts[0] + ''.join(word.capitalize() for word in parts[1:])
 
     @classmethod
-    def get_sqlalchemy_type(cls, column_type: str) -> str:
+    def get_sqlalchemy_type(cls, column_type: str):
         """
         获取SQLAlchemy类型
 
