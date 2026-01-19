@@ -11,6 +11,7 @@ class SysDevice(Base):
     device_id = Column(BIGINT, primary_key=True, autoincrement=True)
     device_name = Column(VARCHAR(100), nullable=False)
     sn = Column(VARCHAR(100), unique=True, nullable=False)
+    model = Column(VARCHAR(100))  # ← 新增：设备型号（关键！）
     status = Column(INTEGER, default=0)  # 0:未启用, 1:已启用
     online_status = Column(VARCHAR(20), default='offline')  # online/offline/banned
     user_id = Column(BIGINT, nullable=True)

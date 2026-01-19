@@ -158,7 +158,6 @@ export const dynamicRoutes = [
       }
     ]
   },
-  // ========== 新增：设备管理路由 ==========
   {
     path: '/device',
     component: Layout,
