@@ -34,7 +34,15 @@
           </template>
         </el-table-column>
         <el-table-column prop="user_id" label="绑定用户ID" />
-        <!-- 👇 新增：操作列 -->
+        
+        <!-- 👇 新增：绑定时间列 -->
+        <el-table-column prop="bind_time" label="绑定时间" width="180">
+          <template #default="{ row }">
+            {{ row.bind_time ? row.bind_time : '未绑定' }}
+          </template>
+        </el-table-column>
+
+        <!-- 操作列 -->
         <el-table-column label="操作" width="180" fixed="right">
           <template #default="{ row }">
             <el-button size="small" @click="editDevice(row)">编辑</el-button>
@@ -153,26 +161,40 @@ export default {
       this.showAddDialog = true
     },
 
+    // ✅ 修改后的 deleteDevice 方法（核心改动）
     deleteDevice(deviceId) {
-      this.$confirm('确定要删除该设备吗？删除后无法恢复！', '警告', {
+      this.$prompt('请输入解绑原因', '确认删除', {
         confirmButtonText: '确定',
         cancelButtonText: '取消',
-        type: 'warning'
-      }).then(async () => {
+        inputPlaceholder: '例如：设备报废、用户解绑等',
+        inputValidator: (value) => {
+          if (!value || value.trim() === '') {
+            return '解绑原因不能为空';
+          }
+          return true;
+        }
+      }).then(async ({ value }) => {
+        const reason = value.trim();
         try {
+          // ✅ 关键：DELETE 请求带 body，必须用 data 字段！
           await request({
             url: `/device/delete/${deviceId}`,
-            method: 'delete'
-          })
-          this.$message.success('删除成功')
-          this.fetchData()
+            method: 'delete',
+            data: { reason } // ← 后端需要这个字段
+          });
+          this.$message.success('删除成功');
+          this.fetchData();
         } catch (error) {
-          console.error('删除失败:', error)
-          this.$message.error('删除失败，请稍后重试')
+          console.error('删除失败:', error);
+          if (error.response?.status === 422) {
+            this.$message.error('请填写有效的解绑原因');
+          } else {
+            this.$message.error('删除失败，请稍后重试');
+          }
         }
       }).catch(() => {
-        this.$message.info('已取消删除')
-      })
+        // 用户取消操作，静默处理
+      });
     },
 
     async submitAdd() {
@@ -236,21 +258,18 @@ export default {
       }
     },
 
-    // ✅ 【重点】批量导入：使用原生 input 触发文件选择
     importBatch() {
       const input = document.createElement('input');
       input.type = 'file';
-      input.accept = '.csv,.xlsx'; // 只允许 CSV 和 Excel
+      input.accept = '.csv,.xlsx';
       input.onchange = async (e) => {
         const file = e.target.files[0];
         if (!file) return;
 
-        // 创建 FormData
         const formData = new FormData();
         formData.append('file', file);
 
         try {
-          // 调用后端 /device/import 接口
           const res = await request({
             url: '/device/import',
             method: 'post',
@@ -268,7 +287,7 @@ export default {
                 type: 'warning'
               });
             }
-            this.fetchData(); // 刷新列表
+            this.fetchData();
           } else {
             this.$message.error(res.msg || '导入失败');
           }
