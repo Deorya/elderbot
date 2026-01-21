@@ -1,155 +1,411 @@
-# module_admin/controller/device_controller.py
-
-from fastapi import APIRouter, Depends, File, UploadFile, HTTPException, Body
+# device_controller.py
+from fastapi import APIRouter, Depends, UploadFile, File, Query, Request, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from module_admin.service.device_service import DeviceService
-from module_admin.entity.vo.device_vo import AddDeviceModel, EditDeviceModel, DeviceModel
+from typing import Optional
+import jwt
+from config.env import JwtConfig
 from config.get_db import get_db
-import pandas as pd
-import io
+from ..entity.vo.device_vo import DeviceQueryVO, DeviceDeleteVO, DeviceResponseVO, DeviceCreateRequestVO,DeviceUpdateVO
+from ..service.device_service import DeviceService
+from ..dao.device_dao import DeviceDao
+from ..dao.user_dao import UserDao
+from utils.response_util import ResponseUtil
+from utils.log_util import logger
+
+deviceController = APIRouter(prefix="/device")
 
 
-deviceController = APIRouter(prefix='/device')
+async def get_token_from_request(request: Request) -> str:
+    """
+    从请求中提取 token
+    1. 从 Cookie 中获取 Admin-Token
+    2. 从 Authorization 头获取 Bearer token
+    """
+    # 1. 从 Cookie 中获取 Admin-Token
+    admin_token_cookie = request.cookies.get("Admin-Token")
+    if admin_token_cookie:
+        return admin_token_cookie
+
+    # 2. 从 Authorization 头获取
+    auth_header = request.headers.get("Authorization")
+    if auth_header and auth_header.startswith("Bearer "):
+        return auth_header.split(" ")[1]
+
+    # 3. 直接尝试获取 Admin-Token 头（非标准）
+    admin_token_header = request.headers.get("Admin-Token")
+    if admin_token_header:
+        return admin_token_header
+
+    raise HTTPException(status_code=401, detail="未提供认证凭证")
 
 
-@deviceController.post("/add")
-async def add_device(
-    device_data: AddDeviceModel,
-    db: AsyncSession = Depends(get_db)
-):
-    result = await DeviceService.add_device(db, device_data, create_by=1)
-    return {
-        "code": 200,
-        "msg": "新增成功",
-        "data": result.dict()
-    }
-
-
-@deviceController.put("/edit")
-async def edit_device(
-    device_data: EditDeviceModel,
-    db: AsyncSession = Depends(get_db)
-):
-    result = await DeviceService.edit_device(db, device_data, update_by=1)
-    return {
-        "code": 200,
-        "msg": "修改成功",
-        "data": result.dict()
-    }
-
-
-# ✅ 修改删除接口：接收 reason
-@deviceController.delete("/delete/{device_id}")
-async def delete_device(
-    device_id: int,
-    reason: str = Body(..., embed=True),  # 前端传 { "reason": "xxx" }
-    db: AsyncSession = Depends(get_db)
-):
-    # 操作人先写死为 1（后续用 JWT 替换）
-    operator_id = 1
-    await DeviceService.delete_device(db, device_id, reason=reason, operator_id=operator_id)
-    return {
-        "code": 200,
-        "msg": "删除成功",
-        "data": {}
-    }
-
-
-@deviceController.get("/list")
-async def get_device_list(
-    db: AsyncSession = Depends(get_db)
-):
-    devices = await DeviceService.get_device_list(db)
-    return {
-        "code": 200,
-        "msg": "success",
-        "data": {
-            "list": [device.dict() for device in devices]
-        }
-    }
-
-
-@deviceController.post("/import")
-async def import_devices(
-    file: UploadFile = File(...),
-    db: AsyncSession = Depends(get_db)
-):
-    # 校验文件类型
-    if not file.filename.lower().endswith(('.csv', '.xlsx')):
-        raise HTTPException(status_code=400, detail="仅支持 .csv 或 .xlsx 文件")
-
+def get_user_id_from_token(token: str) -> int:
+    """
+    直接从 token 解析用户ID
+    """
     try:
-        contents = await file.read()
-        if file.filename.lower().endswith('.xlsx'):
-            df = pd.read_excel(io.BytesIO(contents))
-        else:
-            df = pd.read_csv(io.BytesIO(contents), encoding='utf-8')
-    except UnicodeDecodeError:
-        # 尝试 gbk（中文 Windows 常见）
-        try:
-            contents = await file.read()
-            df = pd.read_csv(io.BytesIO(contents), encoding='gbk')
-        except Exception as e2:
-            raise HTTPException(status_code=400, detail=f"CSV 编码错误，仅支持 UTF-8 或 GBK: {str(e2)}")
+        # 解码 token
+        payload = jwt.decode(token, JwtConfig.jwt_secret_key, algorithms=[JwtConfig.jwt_algorithm])
+        user_id = payload.get('user_id')
+
+        if not user_id:
+            raise HTTPException(status_code=401, detail="无效的token")
+
+        return int(user_id)
+
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="token已过期")
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=401, detail="无效的token")
+
+
+@deviceController.get("/list", summary="获取设备列表")
+async def get_device_list(
+        request: Request,
+        device_name: Optional[str] = Query(None, description="设备名称"),
+        sn: Optional[str] = Query(None, description="序列号"),
+        model: Optional[str] = Query(None, description="设备型号"),
+        status: Optional[int] = Query(None, description="状态"),
+        online_status: Optional[str] = Query(None, description="在线状态"),
+        user_id: Optional[int] = Query(None, description="绑定用户ID"),
+        include_deleted: bool = Query(False, description="是否包含已删除的设备"),
+        page_num: int = Query(1, ge=1, description="页码"),
+        page_size: int = Query(10, ge=1, le=100, description="每页数量"),
+        db: AsyncSession = Depends(get_db),
+):
+    """
+    获取设备分页列表
+    """
+    try:
+        # 1. 从请求获取 token
+        token = await get_token_from_request(request)
+
+        # 3. 构建查询对象
+        query = DeviceQueryVO(
+            device_name=device_name,
+            sn=sn,
+            model=model,
+            status=status,
+            online_status=online_status,
+            user_id=user_id,
+            page_num=page_num,
+            page_size=page_size
+        )
+
+        device_service = DeviceService(db)
+        result = await device_service.get_device_list(query, include_deleted)
+
+        return ResponseUtil.success(data=result.dict())
+
+    except HTTPException as e:
+        return ResponseUtil.error(msg=e.detail)
     except Exception as e:
-        raise HTTPException(status_code=400, detail=f"文件解析失败: {str(e)}")
+        logger.error(f"获取设备列表失败: {str(e)}")
+        return ResponseUtil.error(msg="获取设备列表失败")
 
-    # 检查必填列
-    required_columns = ['device_name', 'sn']
-    missing_cols = [col for col in required_columns if col not in df.columns]
-    if missing_cols:
-        raise HTTPException(status_code=400, detail=f"缺少必要列: {', '.join(missing_cols)}")
 
-    success_count = 0
-    error_list = []
+@deviceController.post("/add", summary="添加设备")
+async def add_device(
+        request: Request,
+        device_data: DeviceCreateRequestVO,
+        db: AsyncSession = Depends(get_db),
+):
+    """
+    添加新设备
 
-    for idx, row in df.iterrows():
-        try:
-            # 必填字段
-            device_name = str(row['device_name']).strip()
-            sn = str(row['sn']).strip()
-            if not device_name or not sn:
-                raise ValueError("device_name 和 sn 不能为空")
+    设备创建时不强制绑定用户，user_id 为可选字段
+    如果提供了 user_id，则自动绑定该用户并记录绑定时间
 
-            # 可选字段处理
-            model = row.get('model')
-            model = str(model).strip() if pd.notna(model) and str(model).lower() not in ('nan', 'none', '') else None
+    必需字段：
+    - device_id: 设备ID
+    - device_name: 设备名称
+    - sn: 序列号（唯一）
 
-            status = int(row.get('status', 0)) if pd.notna(row.get('status')) else 0
-            online_status = str(row.get('online_status', 'offline')).strip()
-            allow_access = int(row.get('allow_access', 1)) if pd.notna(row.get('allow_access')) else 1
+    可选字段：
+    - model: 设备型号
+    - status: 状态（0停用 1正常，默认1）
+    - online_status: 在线状态（默认offline）
+    - allow_access: 是否允许访问（0否 1是，默认1）
+    - user_id: 绑定用户ID（可选）
+    """
+    try:
+        logger.info(f"开始添加设备: {device_data.dict()}")
 
-            user_id_raw = row.get('user_id')
-            user_id = int(user_id_raw) if pd.notna(user_id_raw) and str(user_id_raw).strip() not in ('', 'nan', 'None') else None
+        # 1. 从请求获取 token
+        token = await get_token_from_request(request)
 
-            # 构造模型
-            device_data = AddDeviceModel(
-                device_name=device_name,
-                sn=sn,
-                model=model,
-                status=status,
-                online_status=online_status,
-                allow_access=allow_access,
-                user_id=user_id
+        # 2. 从 token 解析用户ID
+        operator_id = get_user_id_from_token(token)
+        logger.info(f"操作人ID: {operator_id}")
+
+        # 3. 检查用户是否存在（如果提供了user_id）
+        if device_data.user_id:
+            logger.info(f"检查用户 {device_data.user_id} 是否存在")
+            user_exists = await DeviceDao.check_user_exists(db, device_data.user_id)
+            if not user_exists:
+                logger.warning(f"用户ID {device_data.user_id} 不存在或已停用")
+                return ResponseUtil.error(msg=f"用户ID {device_data.user_id} 不存在或已停用")
+
+        # 4. 调用服务层创建设备
+        device_service = DeviceService(db)
+        logger.info(f"调用 DeviceService.create_device")
+        created_device = await device_service.create_device(device_data, operator_id)
+        logger.info(f"设备创建成功: device_id={created_device.device_id}")
+
+        return ResponseUtil.success(
+            data=created_device.dict(),
+            msg="设备添加成功"
+        )
+
+    except HTTPException as e:
+        logger.error(f"HTTP异常: {e.detail}")
+        return ResponseUtil.error(msg=e.detail)
+    except ValueError as e:
+        logger.error(f"业务逻辑错误: {str(e)}")
+        return ResponseUtil.error(msg=str(e))
+    except Exception as e:
+        logger.error(f"添加设备失败: {str(e)}", exc_info=True)  # exc_info=True 会打印完整的堆栈跟踪
+        return ResponseUtil.error(msg="添加设备失败")
+
+@deviceController.delete("/delete/{device_id}", summary="删除设备")
+async def delete_device(
+        request: Request,
+        device_id: int,
+        delete_data: DeviceDeleteVO,
+        db: AsyncSession = Depends(get_db),
+):
+    """
+    软删除设备
+    """
+    try:
+        # 1. 从请求获取 token
+        token = await get_token_from_request(request)
+
+        # 2. 从 token 解析用户ID
+        operator_id = get_user_id_from_token(token)
+
+        device_service = DeviceService(db)
+        success_flag = await device_service.delete_device(
+            device_id=device_id,
+            delete_data=delete_data,
+            operator_id=operator_id
+        )
+
+        if success_flag:
+            return ResponseUtil.success(msg="删除成功")
+        else:
+            return ResponseUtil.error(msg="设备不存在或删除失败")
+
+    except HTTPException as e:
+        return ResponseUtil.error(msg=e.detail)
+    except ValueError as e:
+        # 处理业务逻辑错误，如序列号重复
+        return ResponseUtil.error(msg=str(e))
+    except Exception as e:
+        logger.error(f"添加设备失败: {str(e)}", exc_info=True)
+        return ResponseUtil.error(msg="添加设备失败")
+
+
+@deviceController.put("/update/{device_id}", summary="更新设备信息")
+async def update_device(
+        request: Request,
+        device_id: int,
+        update_data: DeviceUpdateVO,
+        db: AsyncSession = Depends(get_db),
+):
+    """
+    更新设备信息
+    可以修改：设备名称、型号、状态、在线状态、启停控制、绑定用户
+    绑定用户时会自动更新绑定历史记录
+    """
+    try:
+        # 1. 从请求获取 token
+        token = await get_token_from_request(request)
+
+        # 2. 从 token 解析用户ID
+        operator_id = get_user_id_from_token(token)
+
+        device_service = DeviceService(db)
+
+        # 3. 检查用户是否存在（如果提供了user_id）
+        if update_data.user_id:
+            user_exists = await DeviceDao.check_user_exists(db, update_data.user_id)
+            if not user_exists:
+                return ResponseUtil.error(msg=f"用户ID {update_data.user_id} 不存在或已停用")
+
+        # 4. 调用服务层更新设备
+        updated_device = await device_service.update_device(
+            device_id=device_id,
+            update_data=update_data,
+            operator_id=operator_id
+        )
+
+        if updated_device:
+            return ResponseUtil.success(
+                data=updated_device.dict(),
+                msg="设备更新成功"
             )
+        else:
+            return ResponseUtil.error(msg="设备不存在或更新失败")
 
-            # 调用服务层
-            await DeviceService.add_device(db, device_data, create_by=1)
-            success_count += 1
+    except HTTPException as e:
+        return ResponseUtil.error(msg=e.detail)
+    except ValueError as e:
+        return ResponseUtil.error(msg=str(e))
+    except Exception as e:
+        logger.error(f"更新设备失败: {str(e)}")
+        return ResponseUtil.error(msg="更新设备失败")
 
-        except Exception as e:
-            error_list.append(f"第{idx + 2}行错误: {str(e)[:150]}")
+@deviceController.post("/import", summary="导入设备")
+async def import_devices(
+        request: Request,
+        file: UploadFile = File(..., description="设备数据文件（CSV/Excel）"),
+        db: AsyncSession = Depends(get_db),
+):
+    """
+    从CSV或Excel文件导入设备数据
+    """
+    try:
+        # 1. 从请求获取 token
+        token = await get_token_from_request(request)
 
-    # 返回结果
-    if error_list:
-        return {
-            "code": 207,
-            "msg": f"成功导入 {success_count} 条，失败 {len(error_list)} 条",
-            "data": {"errors": error_list[:10]}
-        }
-    else:
-        return {
-            "code": 200,
-            "msg": f"全部 {success_count} 条设备导入成功！",
-            "data": {}
-        }
+        # 2. 从 token 解析用户ID
+        operator_id = get_user_id_from_token(token)
+
+        # 检查文件类型
+        if not file.filename:
+            return ResponseUtil.error(msg="文件名为空")
+
+        if not (file.filename.endswith('.csv') or
+                file.filename.endswith('.xlsx') or
+                file.filename.endswith('.xls')):
+            return ResponseUtil.error(msg="仅支持 CSV 和 Excel 文件")
+
+        # 读取文件内容
+        content = await file.read()
+        if not content:
+            return ResponseUtil.error(msg="文件内容为空")
+
+        device_service = DeviceService(db)
+        result = await device_service.import_devices_from_file(
+            file_content=content,
+            filename=file.filename,
+            operator_id=operator_id
+        )
+
+        return ResponseUtil.success(
+            data=result.dict(),
+            msg=f"导入完成，成功 {result.success_count} 条，失败 {result.fail_count} 条"
+        )
+
+    except HTTPException as e:
+        return ResponseUtil.error(msg=e.detail)
+    except ValueError as e:
+        return ResponseUtil.error(msg=str(e))
+    except Exception as e:
+        logger.error(f"导入设备失败: {str(e)}")
+        return ResponseUtil.error(msg=f"导入失败: {str(e)}")
+
+
+@deviceController.get("/{device_id}", summary="获取设备详情")
+async def get_device_detail(
+        request: Request,
+        device_id: int,
+        db: AsyncSession = Depends(get_db),
+):
+    """
+    根据ID获取设备详情
+    """
+    try:
+        # 验证 token（可选）
+        token = await get_token_from_request(request)
+        # 如果您需要记录操作人，可以获取：operator_id = get_user_id_from_token(token)
+
+        device = await DeviceDao.get_device_by_id(db, device_id)
+
+        if device:
+            device_vo = DeviceResponseVO.from_orm(device)
+            return ResponseUtil.success(data=device_vo.dict())
+        else:
+            return ResponseUtil.error(msg="设备不存在或已被删除")
+
+    except HTTPException as e:
+        return ResponseUtil.error(msg=e.detail)
+    except Exception as e:
+        logger.error(f"获取设备详情失败: {str(e)}")
+        return ResponseUtil.error(msg="获取设备详情失败")
+
+
+@deviceController.post("/bind/{device_id}", summary="绑定用户到设备")
+async def bind_user_to_device(
+        request: Request,
+        device_id: int,
+        user_id: int,
+        db: AsyncSession = Depends(get_db)
+):
+    """将用户绑定到设备"""
+    try:
+        # 1. 从请求获取 token
+        token = await get_token_from_request(request)
+
+        # 2. 从 token 解析操作人ID
+        operator_id = get_user_id_from_token(token)
+
+        # 3. 检查用户是否存在
+        user_exists = await DeviceDao.check_user_exists(db, user_id)
+        if not user_exists:
+            return ResponseUtil.error(msg=f"用户ID {user_id} 不存在或已停用")
+
+        device_service = DeviceService(db)
+        success = await device_service.bind_user_to_device(
+            device_id=device_id,
+            user_id=user_id,
+            operator_id=operator_id
+        )
+
+        if success:
+            return ResponseUtil.success(msg="绑定成功")
+        else:
+            return ResponseUtil.error(msg="绑定失败，设备可能不存在或已删除")
+
+    except HTTPException as e:
+        return ResponseUtil.error(msg=e.detail)
+    except ValueError as e:
+        return ResponseUtil.error(msg=str(e))
+    except Exception as e:
+        logger.error(f"绑定用户到设备失败: {str(e)}")
+        return ResponseUtil.error(msg="绑定失败")
+
+
+@deviceController.post("/unbind/{device_id}", summary="解绑设备")
+async def unbind_device(
+        request: Request,
+        device_id: int,
+        reason: Optional[str] = Query(None, description="解绑原因"),
+        db: AsyncSession = Depends(get_db)
+):
+    """解绑设备"""
+    try:
+        # 1. 从请求获取 token
+        token = await get_token_from_request(request)
+
+        # 2. 从 token 解析操作人ID
+        operator_id = get_user_id_from_token(token)
+
+        device_service = DeviceService(db)
+        success = await device_service.unbind_device(
+            device_id=device_id,
+            reason=reason,
+            operator_id=operator_id
+        )
+
+        if success:
+            return ResponseUtil.success(msg="解绑成功")
+        else:
+            return ResponseUtil.error(msg="解绑失败，设备可能不存在或未绑定")
+
+    except HTTPException as e:
+        return ResponseUtil.error(msg=e.detail)
+    except Exception as e:
+        logger.error(f"解绑设备失败: {str(e)}")
+        return ResponseUtil.error(msg="解绑失败")
