@@ -25,13 +25,17 @@ from module_admin.controller.user_controller import userController
 from module_admin.controller.device_controller import deviceController  # 👈 新增导入
 from module_generator.controller.gen_controller import genController
 
-# 语音模块路由
-# from module_s2s.controller import s2s_voice_router
+# 添加S2S模块控制器导入
+from module_s2s_new.controller.device_controller import deviceController as s2sDeviceController
+from module_s2s_new.controller.manager_controller import managerController
+from module_s2s_new.controller.config_controller import configController as s2sConfigController
 
 from sub_applications.handle import handle_sub_applications
 from utils.common_util import worship
 from utils.log_util import logger
 
+# 导入S2S模块初始化函数
+from module_s2s_new.init import init_s2s_module, close_s2s_module
 
 # 生命周期事件
 @asynccontextmanager
@@ -43,11 +47,14 @@ async def lifespan(app: FastAPI):
     await RedisUtil.init_sys_dict(app.state.redis)
     await RedisUtil.init_sys_config(app.state.redis)
     await SchedulerUtil.init_system_scheduler()
+
+    # 初始化S2S模块
+    await init_s2s_module()
+
     logger.info(f'🚀 {AppConfig.app_name}启动成功')
     yield
     await RedisUtil.close_redis_pool(app)
     await SchedulerUtil.close_system_scheduler()
-
 
 # 初始化FastAPI对象
 app = FastAPI(
@@ -85,7 +92,9 @@ controller_list = [
     {'router': commonController, 'tags': ['通用模块']},
     {'router': genController, 'tags': ['代码生成']},
     {'router': deviceController, 'tags': ['设备管理']},  # 👈 新增路由注册
-    # {'router': s2s_voice_router, 'tags': ['S2S语音服务']},
+    {'router': s2sDeviceController, 'tags': ['设备管理-S2S中间层']},
+    {'router': managerController, 'tags': ['S2S连接管理-管理员']},
+    {'router': s2sConfigController, 'tags': ['S2S配置管理']},
 ]
 
 for controller in controller_list:
