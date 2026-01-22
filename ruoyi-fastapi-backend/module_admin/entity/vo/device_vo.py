@@ -1,5 +1,5 @@
-#entity/vo/device_vo.py
-from pydantic import BaseModel, Field,validator
+# entity/vo/device_vo.py
+from pydantic import BaseModel, Field, validator
 from datetime import datetime
 from typing import Optional, List
 from enum import Enum
@@ -47,6 +47,7 @@ class DeviceCreateRequestVO(BaseModel):
             raise ValueError('在线状态必须是 offline、online 或 forbidden')
         return v
 
+
 class DeviceBaseVO(BaseModel):
     """设备基础视图对象"""
     device_name: str = Field(..., description="设备名称")
@@ -92,7 +93,6 @@ class DeviceQueryVO(BaseModel):
     page_size: int = Field(10, description="每页数量", ge=1, le=100)
 
 
-
 class DeviceResponseVO(BaseModel):
     """设备响应视图对象"""
     device_id: int = Field(..., description="设备ID", gt=0)
@@ -108,7 +108,10 @@ class DeviceResponseVO(BaseModel):
     create_time: Optional[datetime] = Field(None, description="创建时间")
     update_by: Optional[int] = Field(None, description="更新者用户ID")
     update_time: Optional[datetime] = Field(None, description="更新时间")
-    is_deleted: int = Field(..., description="是否删除（0否 1是）")  # 已经包含了
+    is_deleted: int = Field(..., description="是否删除（0否 1是）")
+    # ========== 新增 Token 相关字段（2026年1月）==========
+    token: Optional[str] = Field(None, description="设备访问Token")
+    token_expire: Optional[datetime] = Field(None, description="Token 过期时间")
 
     class Config:
         from_attributes = True

@@ -36,15 +36,15 @@
     </el-row>
 
     <!-- 设备表格 -->
-    <el-table v-loading="loading" :data="devices" border style="width: 100%">
-      <el-table-column type="index" width="50" align="center" label="序号" />
+    <el-table v-loading="loading" :data="devices" border style="width: 100%" stripe>
+      <el-table-column type="index" width="60" align="center" label="序号" />
       <el-table-column prop="device_id" label="设备ID" width="100" />
-      <el-table-column prop="device_name" label="设备名称" min-width="120" />
-      <el-table-column prop="sn" label="SN号" min-width="120" />
+      <el-table-column prop="device_name" label="设备名称" min-width="120" show-overflow-tooltip />
+      <el-table-column prop="sn" label="SN号" min-width="140" show-overflow-tooltip />
       <el-table-column prop="model" label="型号" min-width="100" />
       <el-table-column prop="status" label="状态" width="80">
         <template #default="scope">
-          <el-tag :type="scope.row.status === 1 ? 'success' : 'danger'">
+          <el-tag :type="scope.row.status === 1 ? 'success' : 'danger'" size="small">
             {{ scope.row.status === 1 ? '正常' : '停用' }}
           </el-tag>
         </template>
@@ -56,6 +56,7 @@
               scope.row.online_status === 'online' ? 'success' :
               scope.row.online_status === 'forbidden' ? 'danger' : 'warning'
             "
+            size="small"
           >
             {{
               scope.row.online_status === 'online' ? '在线' :
@@ -66,7 +67,7 @@
       </el-table-column>
       <el-table-column prop="allow_access" label="访问控制" width="90">
         <template #default="scope">
-          <el-tag :type="scope.row.allow_access === 1 ? 'success' : 'danger'">
+          <el-tag :type="scope.row.allow_access === 1 ? 'success' : 'danger'" size="small">
             {{ scope.row.allow_access === 1 ? '允许' : '禁止' }}
           </el-tag>
         </template>
@@ -77,10 +78,31 @@
           {{ scope.row.bind_time ? formatDate(scope.row.bind_time) : '未绑定' }}
         </template>
       </el-table-column>
-      <el-table-column label="操作" fixed="right" width="250">
+
+      <!-- 新增：Token 列 -->
+      <el-table-column prop="token" label="设备Token" min-width="120">
+        <template #default="scope">
+          <el-tag
+            v-if="scope.row.token"
+            type="info"
+            size="small"
+            @click="copyToken(scope.row.token)"
+            style="cursor: pointer; background-color: #f0f9ff; color: #3a86ff;"
+          >
+            已生成
+          </el-tag>
+          <el-tag v-else type="info" size="small">未生成</el-tag>
+        </template>
+      </el-table-column>
+
+      <!-- 操作列 -->
+      <el-table-column label="操作" fixed="right" width="280">
         <template #default="scope">
           <el-button size="small" type="primary" @click="handleEdit(scope.row)">
             <el-icon><Edit /></el-icon> 编辑
+          </el-button>
+          <el-button size="small" type="info" @click="handleGenerateToken(scope.row)">
+            <el-icon><Refresh /></el-icon> Token
           </el-button>
           <el-button 
             size="small" 
@@ -116,7 +138,6 @@
       destroy-on-close
     >
       <el-form ref="formRef" :model="form" :rules="rules" label-width="120px">
-        <!-- 设备ID字段 - 新增和编辑都显示 -->
         <el-form-item label="设备ID" prop="device_id" :required="dialogMode === 'add'">
           <el-input
             v-model.number="form.device_id"
@@ -298,7 +319,6 @@ const rules = computed(() => {
     ]
   }
 
-  // 新增时 device_id 必填，编辑时不需要（因为是disabled）
   if (dialogMode.value === 'add') {
     return {
       ...baseRules,
@@ -330,7 +350,6 @@ const formatDate = (dateStr) => {
 const fetchData = async () => {
   loading.value = true
   try {
-    // 清理空参数
     const params = {}
     Object.keys(queryParams).forEach(key => {
       if (queryParams[key] !== undefined && queryParams[key] !== '') {
@@ -358,7 +377,6 @@ const fetchData = async () => {
   }
 }
 
-// 重置表单
 const resetForm = () => {
   Object.assign(form, {
     device_id: undefined,
@@ -392,7 +410,6 @@ const submitForm = async () => {
   try {
     let res
     if (dialogMode.value === 'edit') {
-      // 编辑：调用更新接口
       const updateData = {
         device_id: form.device_id,
         device_name: form.device_name,
@@ -410,7 +427,6 @@ const submitForm = async () => {
         data: updateData
       })
     } else {
-      // 新增：调用添加接口，device_id 必填
       if (!form.device_id || form.device_id <= 0) {
         ElMessage.error('设备ID必须大于0')
         submitLoading.value = false
@@ -418,7 +434,7 @@ const submitForm = async () => {
       }
 
       const createData = {
-        device_id: form.device_id, // 必填字段
+        device_id: form.device_id,
         device_name: form.device_name,
         sn: form.sn,
         model: form.model,
@@ -448,6 +464,41 @@ const submitForm = async () => {
   } finally {
     submitLoading.value = false
   }
+}
+
+// 🔑 生成 Token
+const handleGenerateToken = async (row) => {
+  try {
+    const res = await request({
+      url: `/device/token/${row.device_id}`,
+      method: 'post'
+    })
+
+    if (res.code === 200) {
+      ElMessage.success('Token 已生成')
+      row.token = res.data?.token || ''
+
+      // 复制到剪贴板
+      if (res.data?.token) {
+        await navigator.clipboard.writeText(res.data.token)
+        ElMessage.success('Token 已复制到剪贴板')
+      }
+    } else {
+      ElMessage.error(res.msg || '生成 Token 失败')
+    }
+  } catch (error) {
+    console.error('生成 Token 失败:', error)
+    ElMessage.error('生成 Token 失败')
+  }
+}
+
+// 复制 Token（点击标签）
+const copyToken = (token) => {
+  navigator.clipboard.writeText(token).then(() => {
+    ElMessage.success('Token 已复制')
+  }).catch(() => {
+    ElMessage.error('复制失败')
+  })
 }
 
 // 绑定用户
@@ -566,12 +617,8 @@ const handleDelete = (row) => {
         console.error('删除失败:', error)
         ElMessage.error('删除失败')
       }
-    }).catch(() => {
-      // 取消输入
-    })
-  }).catch(() => {
-    // 取消删除
-  })
+    }).catch(() => {})
+  }).catch(() => {})
 }
 
 // 导入设备
@@ -609,7 +656,6 @@ const handleImport = async (options) => {
       ElMessage.success(res.msg || '导入成功')
       fetchData()
 
-      // 显示导入结果
       if (res.data?.fail_count > 0) {
         ElMessage.warning(`成功导入 ${res.data.success_count} 条，失败 ${res.data.fail_count} 条`)
       }
@@ -652,5 +698,30 @@ onMounted(() => {
 }
 .el-form-item__tip {
   margin-top: 4px;
+}
+/* 样式优化 */
+.el-table .cell {
+  white-space: normal;
+  word-break: break-all;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 5px;
+}
+.el-table th {
+  background-color: #f5f7fa;
+  font-weight: 500;
+  color: #303133;
+}
+.el-table td {
+  padding: 12px 0;
+}
+.el-table--striped .el-table__body tr:nth-child(even) {
+  background-color: #fafafa;
+}
+.el-table--border th {
+  border-right: 1px solid #ebeef5;
+}
+.el-table--border td {
+  border-right: 1px solid #ebeef5;
 }
 </style>

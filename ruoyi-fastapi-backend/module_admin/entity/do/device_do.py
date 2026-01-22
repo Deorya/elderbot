@@ -1,4 +1,4 @@
-#entity/do/device_do.py
+# entity/do/device_do.py
 from sqlalchemy import Column, Integer, String, DateTime, Text, BigInteger, SmallInteger, Index
 from sqlalchemy.sql import func
 from config.database import Base
@@ -20,6 +20,10 @@ class SysDevice(Base):
     user_id = Column(BigInteger, nullable=True, comment='当前绑定用户ID')
     bind_time = Column(DateTime, nullable=True, comment='当前绑定时间')
 
+    # ========== 新增：设备 Token 支持（2026年1月）==========
+    token = Column(String(255), nullable=True, comment='设备访问Token')
+    token_expire = Column(DateTime, nullable=True, comment='Token过期时间')
+
     # 审计字段
     create_by = Column(BigInteger, nullable=True, comment='创建者用户ID')
     create_time = Column(DateTime, server_default=func.now(), comment='创建时间')
@@ -39,6 +43,8 @@ class SysDevice(Base):
         Index('idx_online_status', 'online_status'),
         Index('idx_create_by', 'create_by'),
         Index('idx_update_by', 'update_by'),
+        # ========== 可选：为 token 加索引（如需按 token 查询）==========
+        # Index('idx_token', 'token'),  # 如果未来有 /device/by-token 接口可启用
         {'comment': '设备主表'}
     )
 

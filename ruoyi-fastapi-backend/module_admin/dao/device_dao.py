@@ -1,7 +1,6 @@
-#dao/device_dao.py
+# dao/device_dao.py
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, update, delete, func, or_
-from sqlalchemy.orm import selectinload
+from sqlalchemy import select, update, func
 from typing import Optional, List, Tuple
 from datetime import datetime
 from utils.log_util import logger
@@ -11,43 +10,23 @@ from ..entity.do.device_do import SysDevice, SysDeviceBindHistory
 class DeviceDao:
     """设备数据访问层"""
 
-    # dao/device_dao.py 中的 get_device_by_id 方法
     @staticmethod
     async def get_device_by_id(db: AsyncSession, device_id: int) -> Optional[SysDevice]:
-        """根据ID获取设备"""
+        """根据ID获取设备（仅未删除）"""
         try:
             query = select(SysDevice).where(
                 SysDevice.device_id == device_id,
                 SysDevice.is_deleted == 0
             )
-            result = await db.execute(query)  # 确保这里是 await
+            result = await db.execute(query)
             return result.scalars().first()
         except Exception as e:
             logger.error(f"获取设备失败 device_id={device_id}: {str(e)}")
             return None
 
     @staticmethod
-    async def check_user_exists(db: AsyncSession, user_id: int) -> bool:
-        """检查用户是否存在且未停用"""
-        try:
-            # 动态导入用户实体以避免循环导入
-            from ..entity.do.user_do import SysUser
-
-            query = select(SysUser).where(
-                SysUser.user_id == user_id,
-                SysUser.del_flag == '0',  # 未删除
-                SysUser.status == '0'  # 正常状态（根据 user_dao.py，'0' 是正常）
-            )
-            result = await db.execute(query)
-            user = result.scalar_one_or_none()
-            return user is not None
-        except Exception as e:
-            logger.error(f"检查用户存在性失败: {str(e)}")
-            return False
-
-    @staticmethod
     async def get_device_by_sn(db: AsyncSession, sn: str) -> Optional[SysDevice]:
-        """根据序列号获取设备"""
+        """根据序列号获取设备（仅未删除）"""
         query = select(SysDevice).where(
             SysDevice.sn == sn,
             SysDevice.is_deleted == 0
@@ -56,19 +35,28 @@ class DeviceDao:
         return result.scalar_one_or_none()
 
     @staticmethod
+    async def check_device_id_exists(db: AsyncSession, device_id: int) -> bool:
+        """检查device_id是否已存在（仅未删除）"""
+        query = select(SysDevice.device_id).where(
+            SysDevice.device_id == device_id,
+            SysDevice.is_deleted == 0
+        )
+        result = await db.execute(query)
+        return result.scalar() is not None
+
+    @staticmethod
     async def get_device_list(
-            db: AsyncSession,
-            device_name: Optional[str] = None,
-            sn: Optional[str] = None,
-            model: Optional[str] = None,
-            status: Optional[int] = None,
-            online_status: Optional[str] = None,
-            user_id: Optional[int] = None,
-            offset: int = 0,
-            limit: int = 10
+        db: AsyncSession,
+        device_name: Optional[str] = None,
+        sn: Optional[str] = None,
+        model: Optional[str] = None,
+        status: Optional[int] = None,
+        online_status: Optional[str] = None,
+        user_id: Optional[int] = None,
+        offset: int = 0,
+        limit: int = 10
     ) -> Tuple[List[SysDevice], int]:
         """获取设备列表（只包含未删除的）"""
-        # 构建查询条件
         conditions = [SysDevice.is_deleted == 0]
 
         if device_name:
@@ -97,7 +85,6 @@ class DeviceDao:
             .offset(offset)
             .limit(limit)
         )
-
         result = await db.execute(data_query)
         devices = result.scalars().all()
 
@@ -105,18 +92,17 @@ class DeviceDao:
 
     @staticmethod
     async def get_all_device_list(
-            db: AsyncSession,
-            device_name: Optional[str] = None,
-            sn: Optional[str] = None,
-            model: Optional[str] = None,
-            status: Optional[int] = None,
-            online_status: Optional[str] = None,
-            user_id: Optional[int] = None,
-            offset: int = 0,
-            limit: int = 10
+        db: AsyncSession,
+        device_name: Optional[str] = None,
+        sn: Optional[str] = None,
+        model: Optional[str] = None,
+        status: Optional[int] = None,
+        online_status: Optional[str] = None,
+        user_id: Optional[int] = None,
+        offset: int = 0,
+        limit: int = 10
     ) -> Tuple[List[SysDevice], int]:
         """获取所有设备列表（包含已删除的）"""
-        # 构建查询条件
         conditions = []
 
         if device_name:
@@ -155,24 +141,14 @@ class DeviceDao:
         """创建设备，支持手动指定device_id"""
         device = SysDevice(**device_data)
 
-        # 如果提供了device_id，手动设置
+        # 如果提供了device_id，手动设置（需确保模型支持）
         if 'device_id' in device_data and device_data['device_id'] is not None:
             device.device_id = device_data['device_id']
 
         db.add(device)
-        await db.flush()  # 确保这里是 await
-        await db.refresh(device)  # 添加这行以确保获取到所有字段（如自动生成的ID）
+        await db.flush()
+        await db.refresh(device)
         return device
-
-    @staticmethod
-    async def check_device_id_exists(db: AsyncSession, device_id: int) -> bool:
-        """检查device_id是否已存在"""
-        query = select(SysDevice.device_id).where(
-            SysDevice.device_id == device_id,
-            SysDevice.is_deleted == 0
-        )
-        result = await db.execute(query)
-        return result.scalar() is not None
 
     @staticmethod
     async def create_bind_history(db: AsyncSession, bind_data: dict) -> SysDeviceBindHistory:
@@ -184,7 +160,7 @@ class DeviceDao:
 
     @staticmethod
     async def update_device(db: AsyncSession, device_id: int, update_data: dict) -> bool:
-        """更新设备"""
+        """更新设备（仅未删除）"""
         query = (
             update(SysDevice)
             .where(SysDevice.device_id == device_id, SysDevice.is_deleted == 0)
@@ -195,10 +171,10 @@ class DeviceDao:
 
     @staticmethod
     async def soft_delete_device(
-            db: AsyncSession,
-            device_id: int,
-            delete_reason: str,
-            delete_by: int
+        db: AsyncSession,
+        device_id: int,
+        delete_reason: str,
+        delete_by: int
     ) -> bool:
         """软删除设备"""
         query = (
@@ -218,7 +194,7 @@ class DeviceDao:
 
     @staticmethod
     async def get_existing_sns(db: AsyncSession) -> List[str]:
-        """获取所有已存在的序列号"""
+        """获取所有已存在的序列号（仅未删除）"""
         query = select(SysDevice.sn).where(SysDevice.is_deleted == 0)
         result = await db.execute(query)
         return result.scalars().all()
@@ -233,15 +209,14 @@ class DeviceDao:
 
     @staticmethod
     async def update_bind_history(
-            db: AsyncSession,
-            device_id: int,
-            user_id: int,
-            unbind_time: datetime,
-            reason: Optional[str] = None,
-            operator_id: Optional[int] = None
+        db: AsyncSession,
+        device_id: int,
+        user_id: int,
+        unbind_time: datetime,
+        reason: Optional[str] = None,
+        operator_id: Optional[int] = None
     ) -> bool:
         """更新绑定历史记录（设置解绑时间）"""
-        # 查找最近一条未解绑的记录
         query = (
             select(SysDeviceBindHistory)
             .where(
@@ -259,9 +234,25 @@ class DeviceDao:
         if bind_history:
             bind_history.unbind_time = unbind_time
             bind_history.reason = reason
-            if operator_id:
+            if operator_id is not None:
                 bind_history.operator_id = operator_id
             await db.flush()
             return True
 
         return False
+
+    @staticmethod
+    async def check_user_exists(db: AsyncSession, user_id: int) -> bool:
+        """检查用户是否存在且未停用（避免循环导入）"""
+        try:
+            from ..entity.do.user_do import SysUser
+            query = select(SysUser).where(
+                SysUser.user_id == user_id,
+                SysUser.del_flag == '0',
+                SysUser.status == '0'
+            )
+            result = await db.execute(query)
+            return result.scalar_one_or_none() is not None
+        except Exception as e:
+            logger.error(f"检查用户存在性失败: {str(e)}")
+            return False

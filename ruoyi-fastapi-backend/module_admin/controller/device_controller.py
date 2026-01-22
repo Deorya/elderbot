@@ -409,3 +409,36 @@ async def unbind_device(
     except Exception as e:
         logger.error(f"解绑设备失败: {str(e)}")
         return ResponseUtil.error(msg="解绑失败")
+
+
+# ========== 新增：生成设备 Token 接口（2026年1月新增）==========
+@deviceController.post("/token/{device_id}", summary="为设备生成访问 Token")
+async def generate_device_token(
+    request: Request,
+    device_id: int,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    为指定设备生成新的安全访问 Token（有效期7天）
+    """
+    try:
+        # 1. 验证操作人身份
+        token = await get_token_from_request(request)
+        operator_id = get_user_id_from_token(token)
+
+        # 2. 调用服务层生成 Token
+        device_service = DeviceService(db)
+        new_token = await device_service.generate_device_token(device_id)
+
+        return ResponseUtil.success(
+            data={"token": new_token},
+            msg="Token 生成成功"
+        )
+
+    except HTTPException as e:
+        return ResponseUtil.error(msg=e.detail)
+    except ValueError as e:
+        return ResponseUtil.error(msg=str(e))
+    except Exception as e:
+        logger.error(f"生成设备 Token 失败: {str(e)}")
+        return ResponseUtil.error(msg="生成 Token 失败")
