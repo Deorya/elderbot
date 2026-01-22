@@ -1,11 +1,13 @@
 # module_s2s_new/controller/device_controller.py
-from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect, Request, Query
+from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect, Request, Query,Depends
 from pydantic import BaseModel
 from typing import Dict, Optional
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..services.auth_service import auth_service
 from ..services.websocket_service import connection_manager
 from ..utils.config import config
+from config.get_db import get_db
 
 # 创建路由器
 deviceController = APIRouter(prefix='/s2s', tags=['设备管理-S2S中间层'])
@@ -22,14 +24,22 @@ class DeviceAuthResponse(BaseModel):
     ai_config_info: Optional[Dict[str, str]] = None  # 返回使用的AI配置信息
 
 @deviceController.post("/auth")
-async def device_auth(request: Request, auth_request: DeviceAuthRequest):
+async def device_auth(
+    request: Request, 
+    auth_request: DeviceAuthRequest,
+    db: AsyncSession = Depends(get_db)
+):
     """
     设备鉴权接口
     """
     try:
         # 验证设备token
-        if not auth_service.validate_token(auth_request.device_id, auth_request.token):
-            raise HTTPException(status_code=401, detail="设备令牌无效")
+        is_valid, device_info, error_msg = await auth_service.validate_device(
+            db, auth_request.device_id, auth_request.token
+        )
+        
+        if not is_valid:
+            raise HTTPException(status_code=401, detail=error_msg)
         
         # 构建WebSocket URL
         request_url = str(request.url)
@@ -84,12 +94,18 @@ async def device_auth(request: Request, auth_request: DeviceAuthRequest):
         if ai_config_info:
             headers["X-AI-Config-ID"] = ai_config_info["id"]
         
+        # 添加设备信息到headers
+        headers["X-Device-Name"] = device_info.get("device_name", "")
+        headers["X-Device-SN"] = device_info.get("sn", "")
+        
         return DeviceAuthResponse(
             ws_url=ws_url,
             headers=headers,
             ai_config_info=ai_config_info
         )
         
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"鉴权失败: {str(e)}")
 
@@ -110,50 +126,86 @@ async def device_websocket(websocket: WebSocket):
         await websocket.close(code=1008, reason="缺少认证信息")
         return
     
-    # 验证token
-    if not auth_service.validate_token(device_id, token):
-        await websocket.close(code=1008, reason="认证失败")
+    # 获取数据库连接
+    from config.get_db import get_db
+    try:
+        # 注意：WebSocket不能直接使用Depends，我们需要手动获取数据库连接
+        from sqlalchemy.ext.asyncio import AsyncSession
+        db_gen = get_db()
+        db = await anext(db_gen)
+    except Exception as e:
+        await websocket.close(code=1013, reason=f"数据库连接失败: {str(e)}")
         return
     
-    # 查找AI配置
-    ai_config = None
-    if ai_config_id:
-        # 查找指定ID的配置
-        for cfg in config.AI_CONFIGS:
-            if cfg.get("id") == ai_config_id:
-                ai_config = cfg
-                break
-    elif prefer_app_id:
-        # 查找指定app_id的配置
-        ai_config = config.get_ai_config_by_app_id(prefer_app_id)
-    
-    # 如果没找到指定配置，使用负载均衡
-    if not ai_config:
-        ai_config = config.get_ai_config_by_load()
-        if not ai_config:
-            # 所有配置都达到上限
-            error_msg = connection_manager._check_all_configs_limit()
-            await websocket.close(code=1013, reason=f"AI服务不可用: {error_msg}")
-            return
-    
-    # 连接设备，传入AI配置
-    connection_id = await connection_manager.connect_device(websocket, device_id, ai_config)
-    
     try:
-        while True:
-            # 接收设备消息
-            data = await websocket.receive_bytes()
+        # 验证token
+        is_valid, device_info, error_msg = await auth_service.validate_device(
+            db, device_id, token
+        )
+        
+        if not is_valid:
+            await websocket.close(code=1008, reason=error_msg)
+            return
+        
+        # 更新设备在线状态为online
+        await auth_service.update_device_online_status(db, device_id, "online")
+        
+        # 查找AI配置
+        ai_config = None
+        if ai_config_id:
+            # 查找指定ID的配置
+            for cfg in config.AI_CONFIGS:
+                if cfg.get("id") == ai_config_id:
+                    ai_config = cfg
+                    break
+        elif prefer_app_id:
+            # 查找指定app_id的配置
+            ai_config = config.get_ai_config_by_app_id(prefer_app_id)
+        
+        # 如果没找到指定配置，使用负载均衡
+        if not ai_config:
+            ai_config = config.get_ai_config_by_load()
+            if not ai_config:
+                # 所有配置都达到上限
+                error_msg = connection_manager._check_all_configs_limit()
+                await websocket.close(code=1013, reason=f"AI服务不可用: {error_msg}")
+                return
+        
+        # 连接设备，传入AI配置
+        connection_id = await connection_manager.connect_device(
+            websocket, device_id, ai_config
+        )
+        
+        # 存储设备信息到连接信息中
+        if connection_id in connection_manager.connections:
+            connection_manager.connections[connection_id].update({
+                "device_info": device_info
+            })
+        
+        try:
+            while True:
+                # 接收设备消息
+                data = await websocket.receive_bytes()
+                
+                # 转发到AI服务，使用连接ID而不是设备ID
+                await connection_manager.forward_to_ai(connection_id, data)
+        
+        except WebSocketDisconnect:
+            print(f"设备断开连接: connection_id={connection_id}")
+        except Exception as e:
+            print(f"处理设备消息时出错: {e}")
+        finally:
+            # 清理连接
+            await connection_manager.disconnect_device(connection_id)
+            # 更新设备在线状态为offline
+            await auth_service.update_device_online_status(db, device_id, "offline")
             
-            # 转发到AI服务，使用连接ID而不是设备ID
-            await connection_manager.forward_to_ai(connection_id, data)
-    
-    except WebSocketDisconnect:
-        print(f"设备断开连接: connection_id={connection_id}")
-    except Exception as e:
-        print(f"处理设备消息时出错: {e}")
     finally:
-        # 清理连接
-        await connection_manager.disconnect_device(connection_id)
+        # 确保数据库连接被正确关闭
+        try:
+            await db.close()
+        except:
+            pass
 
 @deviceController.get("/health")
 async def device_health():
