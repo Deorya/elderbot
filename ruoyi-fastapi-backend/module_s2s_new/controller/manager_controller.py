@@ -79,46 +79,83 @@ def get_token_from_request(request: Request) -> Optional[str]:
     
     return None
 
-async def authenticate_and_check_admin(
+    
+async def authenticate_and_check_permissions(
     request: Request,
-    query_db: AsyncSession
+    query_db: AsyncSession,
+    required_role_key: str = None  # e.g. 'device'
 ):
     """
-    通用的认证和权限检查函数
-    返回 (current_user, error_message)
+    通用权限检查：支持超级权限 + 指定角色权限
     """
+    token = get_token_from_request(request)
+    if not token:
+        return None, "未提供认证令牌"
+    
     try:
         from module_admin.service.login_service import LoginService
+        current_user = await LoginService.get_current_user(request, token, query_db)
         
-        # 获取token
-        token = get_token_from_request(request)
-        if not token:
-            return None, "未提供认证令牌"
+        user_perms = getattr(current_user, 'permissions', []) or []
+        has_super_perm = '*:*:*' in user_perms
         
-        # 调用LoginService.get_current_user
-        try:
-            current_user = await LoginService.get_current_user(request, token, query_db)
-        except Exception as e:
-            # 尝试从异常信息中提取更友好的错误信息
-            error_msg = str(e)
-            if "token已失效" in error_msg:
-                return None, "认证令牌已失效，请重新登录"
-            elif "token不合法" in error_msg:
-                return None, "认证令牌不合法"
-            else:
-                return None, f"认证失败: {error_msg}"
+        # 检查是否有指定角色（或超级管理员角色）
+        user_roles = getattr(current_user.user, 'role', [])
+        has_required_role = any(
+            getattr(role, 'role_key', None) == required_role_key 
+            or getattr(role, 'role_key', None) == 'admin'  # admin角色也放行
+            for role in user_roles
+        )
         
-        # 权限检查
-        user_perms = current_user.permissions if hasattr(current_user, 'permissions') else []
-        is_admin = hasattr(current_user.user, 'admin') and current_user.user.admin
-        
-        if not ('*:*:*' in user_perms or is_admin):
-            return None, "权限不足"
+        # 权限通过条件：超级权限 或 指定角色
+        if not (has_super_perm or has_required_role):
+            return None, f"权限不足：需要角色 {required_role_key}"
         
         return current_user, None
         
     except Exception as e:
         return None, f"认证失败: {str(e)}"
+
+# async def authenticate_and_check_admin(
+#     request: Request,
+#     query_db: AsyncSession
+# ):
+#     """
+#     通用的认证和权限检查函数
+#     返回 (current_user, error_message)
+#     """
+#     try:
+#         from module_admin.service.login_service import LoginService
+        
+#         # 获取token
+#         token = get_token_from_request(request)
+#         if not token:
+#             return None, "未提供认证令牌"
+        
+#         # 调用LoginService.get_current_user
+#         try:
+#             current_user = await LoginService.get_current_user(request, token, query_db)
+#         except Exception as e:
+#             # 尝试从异常信息中提取更友好的错误信息
+#             error_msg = str(e)
+#             if "token已失效" in error_msg:
+#                 return None, "认证令牌已失效，请重新登录"
+#             elif "token不合法" in error_msg:
+#                 return None, "认证令牌不合法"
+#             else:
+#                 return None, f"认证失败: {error_msg}"
+        
+#         # 权限检查
+#         user_perms = current_user.permissions if hasattr(current_user, 'permissions') else []
+#         is_admin = hasattr(current_user.user, 'admin') and current_user.user.admin
+
+#         if not ('*:*:*' in user_perms or is_admin):
+#             return None, "权限不足"
+        
+#         return current_user, None
+        
+#     except Exception as e:
+#         return None, f"认证失败: {str(e)}"
 
 @managerController.get("/connections", 
                       summary="获取所有连接",
@@ -131,7 +168,7 @@ async def get_all_connections(
     获取所有连接信息
     """
     # 认证和权限检查
-    current_user, error = await authenticate_and_check_admin(request, query_db)
+    current_user, error = await authenticate_and_check_permissions(request, query_db, required_role_key='device')
     if error:
         return ResponseUtil.failure(msg=error)
     
@@ -200,7 +237,7 @@ async def get_connection_info(
     获取特定连接信息
     """
     # 认证和权限检查
-    current_user, error = await authenticate_and_check_admin(request, query_db)
+    current_user, error = await authenticate_and_check_permissions(request, query_db, required_role_key='device')
     if error:
         return ResponseUtil.failure(msg=error)
     
@@ -247,7 +284,7 @@ async def disconnect_connection(
     断开指定连接
     """
     # 认证和权限检查
-    current_user, error = await authenticate_and_check_admin(request, query_db)
+    current_user, error = await authenticate_and_check_permissions(request, query_db, required_role_key='device')
     if error:
         return ResponseUtil.failure(msg=error)
     
@@ -292,7 +329,7 @@ async def end_session_gracefully(
     优雅结束会话：先发送153会话失败事件，然后断开连接
     """
     # 认证和权限检查
-    current_user, error = await authenticate_and_check_admin(request, query_db)
+    current_user, error = await authenticate_and_check_permissions(request, query_db, required_role_key='device')
     if error:
         return ResponseUtil.failure(msg=error)
     
@@ -349,7 +386,7 @@ async def disconnect_all_connections(
     断开所有连接
     """
     # 认证和权限检查
-    current_user, error = await authenticate_and_check_admin(request, query_db)
+    current_user, error = await authenticate_and_check_permissions(request, query_db, required_role_key='device')
     if error:
         return ResponseUtil.failure(msg=error)
     
@@ -414,7 +451,7 @@ async def get_detailed_stats(
     获取详细统计信息
     """
     # 认证和权限检查
-    current_user, error = await authenticate_and_check_admin(request, query_db)
+    current_user, error = await authenticate_and_check_permissions(request, query_db, required_role_key='device')
     if error:
         return ResponseUtil.failure(msg=error)
     
@@ -481,7 +518,7 @@ async def get_ai_connections(
     获取所有AI连接信息
     """
     # 认证和权限检查
-    current_user, error = await authenticate_and_check_admin(request, query_db)
+    current_user, error = await authenticate_and_check_permissions(request, query_db, required_role_key='device')
     if error:
         return ResponseUtil.failure(msg=error)
     
@@ -628,7 +665,7 @@ async def get_s2s_module_status(
     获取S2S模块状态
     """
     # 认证和权限检查
-    current_user, error = await authenticate_and_check_admin(request, query_db)
+    current_user, error = await authenticate_and_check_permissions(request, query_db, required_role_key='device')
     if error:
         return ResponseUtil.failure(msg=error)
     
@@ -655,7 +692,7 @@ async def module_health_check(
     模块健康检查
     """
     # 认证和权限检查
-    current_user, error = await authenticate_and_check_admin(request, query_db)
+    current_user, error = await authenticate_and_check_permissions(request, query_db, required_role_key='device')
     if error:
         return ResponseUtil.failure(msg=error)
     
@@ -676,7 +713,7 @@ async def manual_cleanup(
     手动触发连接清理
     """
     # 认证和权限检查
-    current_user, error = await authenticate_and_check_admin(request, query_db)
+    current_user, error = await authenticate_and_check_permissions(request, query_db, required_role_key='device')
     if error:
         return ResponseUtil.failure(msg=error)
     
@@ -702,7 +739,7 @@ async def get_cleanup_stats(
     获取清理服务统计
     """
     # 认证和权限检查
-    current_user, error = await authenticate_and_check_admin(request, query_db)
+    current_user, error = await authenticate_and_check_permissions(request, query_db, required_role_key='device')
     if error:
         return ResponseUtil.failure(msg=error)
     
@@ -727,7 +764,7 @@ async def start_cleanup_service(
     启动清理服务
     """
     # 认证和权限检查
-    current_user, error = await authenticate_and_check_admin(request, query_db)
+    current_user, error = await authenticate_and_check_permissions(request, query_db, required_role_key='device')
     if error:
         return ResponseUtil.failure(msg=error)
     
@@ -758,7 +795,7 @@ async def stop_cleanup_service(
     停止清理服务
     """
     # 认证和权限检查
-    current_user, error = await authenticate_and_check_admin(request, query_db)
+    current_user, error = await authenticate_and_check_permissions(request, query_db, required_role_key='device')
     if error:
         return ResponseUtil.failure(msg=error)
     
@@ -786,7 +823,7 @@ async def get_connections_stats_module(
     获取连接统计（模块版本）
     """
     # 认证和权限检查
-    current_user, error = await authenticate_and_check_admin(request, query_db)
+    current_user, error = await authenticate_and_check_permissions(request, query_db, required_role_key='device')
     if error:
         return ResponseUtil.failure(msg=error)
     
@@ -809,7 +846,7 @@ async def get_module_config(
     获取模块配置
     """
     # 认证和权限检查
-    current_user, error = await authenticate_and_check_admin(request, query_db)
+    current_user, error = await authenticate_and_check_permissions(request, query_db, required_role_key='device')
     if error:
         return ResponseUtil.failure(msg=error)
     
@@ -862,7 +899,7 @@ async def reload_module_config(
     重新加载模块配置
     """
     # 认证和权限检查
-    current_user, error = await authenticate_and_check_admin(request, query_db)
+    current_user, error = await authenticate_and_check_permissions(request, query_db, required_role_key='device')
     if error:
         return ResponseUtil.failure(msg=error)
     
