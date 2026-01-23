@@ -440,7 +440,7 @@ class ConnectionManager:
                     pass
                 except Exception:
                     pass
-            del self.ai_receive_tasks[connection_id]
+            self.ai_receive_tasks.pop(connection_id, None)
         
         # 关闭连接并更新统计
         if connection_id in self.ai_connections:
@@ -615,7 +615,7 @@ class ConnectionManager:
         # 处理累积的文本
         if accumulated_content:
             # 使用CommandHandler处理文本
-            is_command, function_id = CommandHandler.process_accumulated_text(accumulated_content)
+            is_command, function_id = await CommandHandler.process_accumulated_text(accumulated_content)
             
             if is_command and function_id:
                 print(f"✅ 识别到命令，准备发送750事件: function_id={function_id}")

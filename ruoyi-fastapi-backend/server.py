@@ -27,8 +27,9 @@ from module_generator.controller.gen_controller import genController
 
 # 添加S2S模块控制器导入
 from module_s2s_new.controller.device_controller import deviceController as s2sDeviceController
-from module_s2s_new.controller.manager_controller import managerController
+from module_s2s_new.controller.manager_controller import managerController as s2sManagerController
 from module_s2s_new.controller.config_controller import configController as s2sConfigController
+from module_s2s_new.controller.command_controller import functionRecognitionController as s2sFunctionRecognitionController
 
 from sub_applications.handle import handle_sub_applications
 from utils.common_util import worship
@@ -93,8 +94,9 @@ controller_list = [
     {'router': genController, 'tags': ['代码生成']},
     {'router': deviceController, 'tags': ['设备管理']},  # 👈 新增路由注册
     {'router': s2sDeviceController, 'tags': ['设备管理-S2S中间层']},
-    {'router': managerController, 'tags': ['S2S连接管理-管理员']},
+    {'router': s2sManagerController, 'tags': ['S2S连接管理-管理员']},
     {'router': s2sConfigController, 'tags': ['S2S配置管理']},
+    {'router': s2sFunctionRecognitionController, 'tags': ['S2S命令识别']},
 ]
 
 for controller in controller_list:
