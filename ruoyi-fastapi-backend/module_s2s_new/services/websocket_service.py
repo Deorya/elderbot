@@ -6,7 +6,9 @@ import json
 import websockets
 from typing import Dict, Any, Optional, List
 from fastapi import WebSocket
-
+from utils.log_util import logger
+from ..utils.message_handler import MessageHandler
+from ..utils.command_handler import CommandHandler
 from ..utils.config import config
 import uuid
 import time
@@ -522,14 +524,122 @@ class ConnectionManager:
         try:
             # 更新活动时间
             conn["last_activity_time"] = time.time()
+
+            # 处理并记录特定消息码（事件码150、550、559）
+            try:
+                # 直接调用日志方法，不需要返回值
+                command_code= MessageHandler.parse_message_code(message)
+
+                #print(f"发送消息到设备: connection_id={connection_id}, 消息码={command_code}")
+
+                if command_code == 150:
+                    await MessageHandler.process_event_150_and_update_dialog_id(message,conn["device_id"])
+                elif command_code == 550:
+                    self._handle_event_550(connection_id, message)
+                elif command_code == 559:
+                    await self._handle_event_559(connection_id, message)
+                elif command_code is not None:
+                    pass
+                    
+            except Exception as e:
+                print(f"处理发送消息失败: {e}")
             
             await conn["websocket"].send_bytes(message)
-            print(f"消息已发送给设备: connection_id={connection_id}, 长度: {len(message)}")
+            #print(f"消息已发送给设备: connection_id={connection_id}, 长度: {len(message)}")
         except Exception as e:
             print(f"发送消息到设备 {connection_id} 失败: {e}")
             # 标记连接为断开
             conn["connected"] = False
             # 不再调用disconnect_device，避免循环调用
+
+    def _handle_event_550(self, connection_id: str, message: bytes):
+        """
+        处理事件码550，累积content内容
+        """
+        conn = self.connections.get(connection_id)
+        if not conn:
+            return
+        
+        # 解析550事件内容
+        event_data = MessageHandler.parse_event_550_content(message)
+        if not event_data or "content" not in event_data:
+            return
+        
+        content = event_data["content"]
+        question_id = event_data.get("question_id", "")
+        reply_id = event_data.get("reply_id", "")
+        
+        # 确保accumulated_content字段存在
+        if "accumulated_content" not in conn:
+            conn["accumulated_content"] = ""
+        
+        # 将内容追加到累积文本中
+        conn["accumulated_content"] += content
+        
+        # 记录日志
+        # print(f"📥 累积550内容: connection_id={connection_id}, "
+        #       f"question_id={question_id[:8]}..., reply_id={reply_id[:8]}..., "
+        #       f"content片段: '{content[:50]}...', 累积长度: {len(conn['accumulated_content'])}")
+        
+        # 记录完整事件日志
+        #MessageHandler.log_event_550(message, connection_id)
+    
+    async def _handle_event_559(self, connection_id: str, message: bytes):
+        """
+        处理事件码559，处理累积的content并重置
+        """
+        conn = self.connections.get(connection_id)
+        if not conn:
+            return
+        
+        # 解析559事件信息
+        event_data = MessageHandler.parse_event_559_info(message)
+        if not event_data:
+            return
+        
+        question_id = event_data.get("question_id", "")
+        reply_id = event_data.get("reply_id", "")
+        
+        # 获取累积的文本内容
+        accumulated_content = conn.get("accumulated_content", "")
+        
+        # 记录日志
+        print(f"🎬 处理559事件: connection_id={connection_id}, "
+              f"question_id={question_id[:8]}..., reply_id={reply_id[:8]}..., "
+              f"累积文本长度: {len(accumulated_content)}")
+        
+        # 记录事件日志
+        MessageHandler.log_event_559(message, connection_id)
+        # 如果您想记录559，可以创建一个新的log_event_559函数
+        
+        # 处理累积的文本
+        if accumulated_content:
+            # 使用CommandHandler处理文本
+            is_command, function_id = CommandHandler.process_accumulated_text(accumulated_content)
+            
+            if is_command and function_id:
+                print(f"✅ 识别到命令，准备发送750事件: function_id={function_id}")
+                
+                # 获取session_id
+                session_id = conn.get("session_id", "")
+                if not session_id:
+                    # 如果没有session_id，使用设备ID作为默认
+                    session_id = f"session_{conn.get('device_id', 'unknown')}"
+                    conn["session_id"] = session_id
+                
+                # 生成并发送750事件
+                event_750_message = MessageHandler.generate_event_750_message(session_id, function_id)
+                
+                if event_750_message:
+                    # 立即发送给设备
+                    await self.send_to_device(connection_id, event_750_message)
+                    print(f"📤 已发送750事件: function_id={function_id}")
+            
+            # 重置累积内容
+            conn["accumulated_content"] = ""
+            print(f"🔄 重置累积内容，connection_id={connection_id}")
+        else:
+            print(f"ℹ️ 无累积内容可处理，connection_id={connection_id}")
 
     
     async def forward_to_ai(self, connection_id: str, message: bytes):
@@ -546,7 +656,20 @@ class ConnectionManager:
         conn["messages_sent"] = conn.get("messages_sent", 0) + 1
         conn["bytes_sent"] = conn.get("bytes_sent", 0) + len(message)
         
-        print(f"转发消息到AI服务: connection_id={connection_id}, device_id={device_id}, 长度: {len(message)}")
+        #print(f"转发消息到AI服务: connection_id={connection_id}, device_id={device_id}, 长度: {len(message)}")
+        
+        
+        # 处理并记录特定消息码（命令码100）
+        try:
+            MessageHandler.process_forward_message(message, connection_id, device_id)
+            
+            command_code = MessageHandler.parse_message_code(message)
+            if command_code == 100:
+                message = await MessageHandler.process_command_100_and_replace_payload(message, device_id)
+            elif command_code is not None:
+                pass
+        except Exception as e:
+            print(f"处理转发消息失败: {e}")
         
         try:
             # 获取或创建AI连接
@@ -564,7 +687,7 @@ class ConnectionManager:
             # 转发消息
             try:
                 await ai_websocket.send(message)
-                print(f"消息已转发到AI服务")
+                #print(f"消息已转发到AI服务")
             except Exception as e:
                 print(f"发送消息到AI服务失败: {e}")
                 conn["ai_connected"] = False
