@@ -157,22 +157,6 @@ export const dynamicRoutes = [
         meta: { title: '修改生成配置', activeMenu: '/tool/gen' }
       }
     ]
-  },
-  {
-    path: '/device',
-    component: Layout,
-    redirect: '/device/list',
-    name: 'Device',
-    meta: { title: '设备管理', icon: 'email' },
-    permissions: ['device:list'],
-    children: [
-      {
-        path: 'list',
-        component: () => import('@/views/device/list.vue'),
-        name: 'DeviceList',
-        meta: { title: '设备列表', icon: 'list' }
-      }
-    ]
   }
 ]
 
