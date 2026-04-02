@@ -16,7 +16,9 @@ from ..entity.vo.device_vo import (
     DeviceListVO,
     DeviceResponseVO,
     DeviceDeleteVO,
-    DeviceImportResultVO
+    DeviceImportResultVO,
+    DevicePersonaConfigVO,  # ← 新增导入
+    DevicePersonaConfigResponseVO  # ← 新增导入
 )
 from utils.log_util import logger
 
@@ -225,7 +227,7 @@ class DeviceService:
             raise
 
     async def _unbind_user_internal(self, device_id: int, current_user_id: int,
-                                   operator_id: int, reason: Optional[str] = None) -> bool:
+                                    operator_id: int, reason: Optional[str] = None) -> bool:
         """内部解绑逻辑"""
         try:
             update_data = {
@@ -473,4 +475,51 @@ class DeviceService:
         except Exception as e:
             await self.db.rollback()
             logger.error(f"导入设备失败: {str(e)}")
+            raise
+
+    # ========== 新增：获取设备人设配置（2026年1月新增）==========
+    async def get_device_persona_config(self, device_id: str) -> Optional[DevicePersonaConfigResponseVO]:
+        """
+        根据设备ID获取个性化配置（音色、名字等）
+        """
+        try:
+            config = await DeviceDao.get_device_persona_config_by_device_id(self.db, device_id)
+            if config:
+                return DevicePersonaConfigResponseVO.from_orm(config)
+            return None
+        except Exception as e:
+            logger.error(f"获取设备人设配置失败 (device_id={device_id}): {str(e)}")
+            raise
+
+    # ========== 新增：保存设备人设配置（2026年1月新增）==========
+    async def save_device_persona_config(self, config: DevicePersonaConfigVO,
+                                     operator_id: int) -> DevicePersonaConfigResponseVO:
+        """
+        保存设备的个性化设置（名字、音色等）
+        如果不存在则插入，存在则更新（无版本控制）
+        """
+        try:
+            existing = await DeviceDao.get_device_persona_config_by_device_id(self.db, config.device_id)
+
+            # 只使用表中实际存在的字段
+            config_dict = config.dict(exclude_unset=True)
+            
+            if existing:
+                # 直接更新，不检查版本
+                updated_config = await DeviceDao.update_device_persona_config(
+                    self.db, config.device_id, config_dict
+                )
+            else:
+                # 插入
+                updated_config = await DeviceDao.create_device_persona_config(
+                    self.db, config_dict
+                )
+
+            await self.db.commit()
+            await self.db.refresh(updated_config)
+            return updated_config
+
+        except Exception as e:
+            await self.db.rollback()
+            logger.error(f"保存设备人设配置失败 (device_id={config.device_id}): {str(e)}")
             raise

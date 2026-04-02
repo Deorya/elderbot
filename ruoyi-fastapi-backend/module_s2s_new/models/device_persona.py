@@ -5,6 +5,7 @@ from config.database import Base
 
 class DevicePersonaConfig(Base):
     __tablename__ = 'device_persona_config'
+    __table_args__ = {'extend_existing': True}
     
     id = Column(Integer, primary_key=True, autoincrement=True, comment='主键ID')
     device_id = Column(String(100), unique=True, nullable=False, comment='设备ID，唯一标识设备')

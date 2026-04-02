@@ -24,6 +24,7 @@ class AccessControlEnum(int, Enum):
     ALLOW = 1
 
 
+# ========== 原有设备相关 VO（保持不变）==========
 class DeviceCreateRequestVO(BaseModel):
     """设备创建请求视图对象"""
     device_id: Optional[int] = Field(None, description="设备ID（可选，如不提供则系统生成）")
@@ -136,3 +137,34 @@ class DeviceImportResultVO(BaseModel):
     success_count: int = Field(..., description="成功导入数量")
     fail_count: int = Field(..., description="导入失败数量")
     fail_items: List[dict] = Field(default_factory=list, description="失败详情")
+
+
+# ========== 新增：设备人设配置 VO ==========
+class DevicePersonaConfigVO(BaseModel):
+    """
+    设备人设配置 VO（用于 API 输入/输出）
+    """
+    device_id: str = Field(..., description="设备ID（字符串类型，唯一标识）", min_length=1, max_length=100)
+    bot_name: Optional[str] = Field("", description="机器人自定义名称", max_length=100)
+    speaker: Optional[str] = Field(
+        "zh_female_vv_jupiter_bigtts",
+        description="语音合成说话人标识",
+        max_length=100
+    )
+    city: Optional[str] = Field("北京", description="角色所在城市", max_length=50)
+    dialog_id: Optional[str] = Field("", description="对话ID", max_length=100)
+    system_role: Optional[str] = Field("", description="系统角色设定")
+    speaking_style: Optional[str] = Field("", description="说话风格描述", max_length=1000)
+    is_active: Optional[bool] = Field(True, description="是否启用该人设")
+    version: Optional[int] = Field(1, description="配置版本号", ge=1)
+
+    class Config:
+        from_attributes = True
+
+
+class DevicePersonaConfigResponseVO(DevicePersonaConfigVO):
+    """
+    设备人设配置响应 VO（包含时间戳）
+    """
+    created_at: Optional[datetime] = Field(None, description="创建时间")
+    updated_at: Optional[datetime] = Field(None, description="更新时间")

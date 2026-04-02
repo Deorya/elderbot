@@ -12,7 +12,8 @@ from ..utils.command_handler import CommandHandler
 from ..utils.config import config
 import uuid
 import time
-
+from module_s2s_new.utils.protocol_utils import ProtocolUtils
+from module_s2s_new.utils.message_handler import MessageHandler
 
 
 class ConnectionManager:
@@ -641,62 +642,84 @@ class ConnectionManager:
         else:
             print(f"ℹ️ 无累积内容可处理，connection_id={connection_id}")
 
-    
+
     async def forward_to_ai(self, connection_id: str, message: bytes):
-        """转发消息到AI服务"""
+        """
+        【正式模式】转发消息到AI服务
+        """
         conn = self.connections.get(connection_id)
         if not conn or not conn.get("connected"):
-            print(f"设备连接 {connection_id} 未连接，跳过转发")
             return
         
-        device_id = conn["device_id"]
-        
-        # 更新活动时间和统计
+        # 1. 更新统计
         conn["last_activity_time"] = time.time()
         conn["messages_sent"] = conn.get("messages_sent", 0) + 1
         conn["bytes_sent"] = conn.get("bytes_sent", 0) + len(message)
         
-        #print(f"转发消息到AI服务: connection_id={connection_id}, device_id={device_id}, 长度: {len(message)}")
-        
-        
-        # 处理并记录特定消息码（命令码100）
         try:
-            MessageHandler.process_forward_message(message, connection_id, device_id)
+            # 2. 获取或创建AI连接 (懒加载：有数据发时才连接AI)
+            # 这里会自动处理鉴权、连接池满等情况
+            ai_websocket = await self.get_or_create_ai_connection(connection_id)
             
-            command_code = MessageHandler.parse_message_code(message)
-            if command_code == 100:
-                message = await MessageHandler.process_command_100_and_replace_payload(message, device_id)
-            elif command_code is not None:
-                pass
-        except Exception as e:
-            print(f"处理转发消息失败: {e}")
-        
-        try:
-            # 获取或创建AI连接
-            try:
-                ai_websocket = await self.get_or_create_ai_connection(connection_id)
-            except Exception as e:
-                print(f"获取AI连接失败: {e}")
-                # 发送153事件通知设备
-                await self.send_session_failed_event(
-                    connection_id,
-                    f"AI服务不可用: {str(e)}"
-                )
-                return
+            # 3. 透明转发给AI
+            # 无论是 JSON (握手/文本) 还是 Binary (音频)，直接甩给 AI
+            await ai_websocket.send(message)
             
-            # 转发消息
-            try:
-                await ai_websocket.send(message)
-                #print(f"消息已转发到AI服务")
-            except Exception as e:
-                print(f"发送消息到AI服务失败: {e}")
-                conn["ai_connected"] = False
-                await self._cleanup_ai_connection(connection_id)
-        
+            # print(f"已转发到AI: {len(message)} bytes")
+
         except Exception as e:
-            print(f"转发消息到AI失败: {e}")
-            import traceback
-            print(f"详细错误: {traceback.format_exc()}")
+            print(f"转发AI失败: {e}")
+            # 如果AI连接断了，清理状态以便下次重连
+            await self._cleanup_ai_connection(connection_id)
+            
+            # 可选：告诉设备AI挂了
+            # await self.send_session_failed_event(connection_id, f"AI Error: {str(e)}")
+
+    # async def forward_to_ai(self, connection_id: str, message: bytes):
+    #     """
+    #     【调试模式 - Echo Loopback】
+    #     不连接AI，直接将收到的数据修改协议头后，原样发回给设备。
+    #     用于验证网络通路和二进制流传输稳定性。
+    #     """
+    #     conn = self.connections.get(connection_id)
+    #     if not conn or not conn.get("connected"):
+    #         return
+        
+    #     # 1. 更新心跳/统计
+    #     conn["last_activity_time"] = time.time()
+    #     conn["messages_sent"] = conn.get("messages_sent", 0) + 1
+        
+    #     try:
+    #         # 2. 【关键】修改协议头，伪装成服务端响应
+    #         # 客户端发送的是 0x1? (JSON Request) 或 0x2? (Audio Request)
+    #         # 我们需要改成 0x9? (JSON Response) 或 0xB? (Audio Response)
+    #         # 否则客户端收到回包会认为是"UNKNOWN"类型
+            
+    #         if len(message) >= 4:
+    #             header = bytearray(message[:4])
+    #             msg_type = (header[1] & 0xF0) >> 4
+                
+    #             # 如果是 Audio Request (0x2)，改成 Server Audio Response (0xB)
+    #             if msg_type == 0x2:
+    #                 header[1] = (0xB << 4) | (header[1] & 0x0F)
+    #                 new_message = bytes(header) + message[4:]
+    #                 # print(f"Echo Audio: {len(message)} bytes")
+    #                 await self.send_to_device(connection_id, new_message)
+                    
+    #             # 如果是 JSON Request (0x1)，改成 Server Full Response (0x9)
+    #             elif msg_type == 0x1:
+    #                 header[1] = (0x9 << 4) | (header[1] & 0x0F)
+    #                 new_message = bytes(header) + message[4:]
+    #                 print(f"Echo JSON: {len(message)} bytes")
+    #                 await self.send_to_device(connection_id, new_message)
+    #             else:
+    #                 # 其他类型直接原样返回
+    #                 await self.send_to_device(connection_id, message)
+    #         else:
+    #             pass
+
+    #     except Exception as e:
+    #         print(f"Echo转发失败: {e}")
     
     async def disconnect_device(self, connection_id: str, send_event: bool = True, reason: str = None):
         """断开设备连接"""

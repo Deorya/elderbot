@@ -38,7 +38,6 @@
     <!-- 设备表格 -->
     <el-table v-loading="loading" :data="devices" border style="width: 100%" stripe>
       <el-table-column type="index" width="60" align="center" label="序号" />
-      <el-table-column prop="device_id" label="设备ID" width="100" />
       <el-table-column prop="device_name" label="设备名称" min-width="120" show-overflow-tooltip />
       <el-table-column prop="sn" label="SN号" min-width="140" show-overflow-tooltip />
       <el-table-column prop="model" label="型号" min-width="100" />
@@ -79,7 +78,7 @@
         </template>
       </el-table-column>
 
-      <!-- 新增：Token 列 -->
+      <!-- Token 列 -->
       <el-table-column prop="token" label="设备Token" min-width="120">
         <template #default="scope">
           <el-tag
@@ -96,7 +95,7 @@
       </el-table-column>
 
       <!-- 操作列 -->
-      <el-table-column label="操作" fixed="right" width="280">
+      <el-table-column label="操作" fixed="right" width="360">
         <template #default="scope">
           <el-button size="small" type="primary" @click="handleEdit(scope.row)">
             <el-icon><Edit /></el-icon> 编辑
@@ -104,6 +103,12 @@
           <el-button size="small" type="info" @click="handleGenerateToken(scope.row)">
             <el-icon><Refresh /></el-icon> Token
           </el-button>
+
+          <!-- 【新】个性化按钮 -->
+          <el-button size="small" type="warning" @click="openVoiceDialog(scope.row)">
+            <el-icon><Setting /></el-icon> 个性化
+          </el-button>
+
           <el-button 
             size="small" 
             :type="scope.row.user_id ? 'warning' : 'success'" 
@@ -240,22 +245,108 @@
         <el-button type="warning" @click="confirmUnbind" :loading="unbindLoading">解 绑</el-button>
       </template>
     </el-dialog>
+
+<!-- 【关键】个性化设置弹窗：4个选项垂直排列 -->
+<el-dialog
+  title="个性化设置"
+  v-model="voiceDialogVisible"
+  width="500px"
+  append-to-body
+>
+  <div class="persona-settings">
+    <!-- 1. 音色选择（使用speaker字段） -->
+    <div class="setting-item">
+      <div class="setting-label">选择AI音色</div>
+      <div class="voice-options">
+        <div
+          v-for="(item, index) in voiceOptions"
+          :key="index"
+          class="voice-option"
+          @click="selectVoice(item.value)"
+        >
+          <div class="option-label">
+            <el-radio
+              v-model="selectedVoice"
+              :value="item.value"
+              size="small"
+              style="margin-right: 8px;"
+            />
+            <span>{{ item.name }}</span>
+          </div>
+          <div class="option-desc">{{ item.desc }}</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. 自定义名字（使用bot_name字段） -->
+    <div class="setting-item">
+      <el-form-item label="机器人名称：">
+        <el-input
+          v-model="botName"
+          placeholder="例如：小助手"
+          maxlength="20"
+          show-word-limit
+        />
+      </el-form-item>
+    </div>
+
+    <!-- 3. 角色城市（使用city字段） -->
+    <div class="setting-item">
+      <el-form-item label="角色所在城市：">
+        <el-input
+          v-model="city"
+          placeholder="例如：北京"
+          maxlength="10"
+        />
+      </el-form-item>
+    </div>
+
+    <!-- 4. 系统角色（使用system_role字段） -->
+    <div class="setting-item">
+      <el-form-item label="系统角色设定：">
+        <el-input
+          v-model="systemRole"
+          type="textarea"
+          placeholder="例如：你是AI助手，帮助用户解决问题"
+          :rows="3"
+        />
+      </el-form-item>
+    </div>
+
+    <!-- 5. 说话风格（使用speaking_style字段） -->
+    <div class="setting-item">
+      <el-form-item label="说话风格描述：">
+        <el-input
+          v-model="speakingStyle"
+          type="textarea"
+          placeholder="例如：亲切友好，带点幽默感"
+          :rows="3"
+        />
+      </el-form-item>
+    </div>
+  </div>
+
+  <template #footer>
+    <el-button @click="voiceDialogVisible = false">取 消</el-button>
+    <el-button type="primary" @click="savePersonaConfig" :loading="saving">
+      保 存
+    </el-button>
+  </template>
+</el-dialog>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, computed } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Search, Refresh, Plus, Edit, Delete, Link, Upload } from '@element-plus/icons-vue'
+import { Search, Refresh, Plus, Edit, Delete, Link, Upload, Setting } from '@element-plus/icons-vue'
 import request from '@/utils/request'
 
-// ========== 响应式数据 ==========
+// ========== 数据定义 ==========
 const queryParams = reactive({
   device_name: undefined,
   sn: undefined,
   user_id: undefined,
-  status: undefined,
-  online_status: undefined,
   page_num: 1,
   page_size: 10
 })
@@ -280,6 +371,40 @@ const bindLoading = ref(false)
 const unbindDialogVisible = ref(false)
 const unbindForm = reactive({ device_id: null, user_id: null, reason: '' })
 const unbindLoading = ref(false)
+
+// 个性化弹窗
+const voiceDialogVisible = ref(false)
+const selectedVoice = ref('')
+const botName = ref('') // 新增：机器人名称
+const city = ref('北京') // 新增：角色所在城市（默认值）
+const systemRole = ref('') // 新增：系统角色设定
+const speakingStyle = ref('') // 新增：说话风格描述
+const saving = ref(false) // 新增：保存状态
+let currentRow = null // 用于保存当前操作的设备行
+
+// AI 音色选项（豆包接口）
+const voiceOptions = [
+  {
+    name: 'vv音色',
+    desc: '活泼灵动的女声，有很强的分享欲',
+    value: 'zh_female_vv_jupiter_bigtts'
+  },
+  {
+    name: 'xiaohé音色',
+    desc: '甜美活泼的女声，有明显的台湾口音',
+    value: 'zh_female_xiaohe_jupiter_bigtts'
+  },
+  {
+    name: 'xiaotian音色',
+    desc: '清爽磁性的男声',
+    value: 'zh_male_xiaotian_jupiter_bigtts'
+  },
+  {
+    name: 'yunzhou音色',
+    desc: '清爽沉稳的男声',
+    value: 'zh_male_yunzhou_jupiter_bigtts'
+  }
+]
 
 // 表单规则
 const rules = computed(() => {
@@ -377,19 +502,6 @@ const fetchData = async () => {
   }
 }
 
-const resetForm = () => {
-  Object.assign(form, {
-    device_id: undefined,
-    device_name: '',
-    sn: '',
-    model: '',
-    status: 1,
-    online_status: 'offline',
-    allow_access: 1,
-    user_id: undefined
-  })
-}
-
 // ========== 操作处理 ==========
 const handleAdd = () => {
   resetForm()
@@ -401,6 +513,19 @@ const handleEdit = (row) => {
   Object.assign(form, { ...row })
   dialogMode.value = 'edit'
   open.value = true
+}
+
+const resetForm = () => {
+  Object.assign(form, {
+    device_id: undefined,
+    device_name: '',
+    sn: '',
+    model: '',
+    status: 1,
+    online_status: 'offline',
+    allow_access: 1,
+    user_id: undefined
+  })
 }
 
 const submitForm = async () => {
@@ -466,11 +591,17 @@ const submitForm = async () => {
   }
 }
 
-// 🔑 生成 Token
+// 🔑 生成 Token（已修复 422/404）
 const handleGenerateToken = async (row) => {
+  const deviceId = Number(row.device_id)
+  if (isNaN(deviceId) || deviceId <= 0) {
+    ElMessage.error('设备ID无效')
+    return
+  }
+
   try {
     const res = await request({
-      url: `/device/token/${row.device_id}`,
+      url: `/device/token/${deviceId}`, // 确保是数字，不是字符串
       method: 'post'
     })
 
@@ -478,7 +609,6 @@ const handleGenerateToken = async (row) => {
       ElMessage.success('Token 已生成')
       row.token = res.data?.token || ''
 
-      // 复制到剪贴板
       if (res.data?.token) {
         await navigator.clipboard.writeText(res.data.token)
         ElMessage.success('Token 已复制到剪贴板')
@@ -492,7 +622,7 @@ const handleGenerateToken = async (row) => {
   }
 }
 
-// 复制 Token（点击标签）
+// 复制 Token
 const copyToken = (token) => {
   navigator.clipboard.writeText(token).then(() => {
     ElMessage.success('Token 已复制')
@@ -500,6 +630,174 @@ const copyToken = (token) => {
     ElMessage.error('复制失败')
   })
 }
+
+// 获取设备人设配置
+const fetchPersona = async (deviceId) => {
+  try {
+    const res = await request({
+      url: `/device/persona/${deviceId}`,  // ✅ 修正：添加 /device 前缀
+      method: 'get'
+    })
+    return res.data
+  } catch (error) {
+    // 如果设备没有配置，后端返回默认值
+    console.warn('获取人设配置失败，使用默认值:', error)
+    return {
+      bot_name: '',
+      speaker: 'zh_female_vv_jupiter_bigtts',
+      city: '北京',
+      system_role: '',
+      speaking_style: ''
+    }
+  }
+}
+
+const savePersona = async () => {
+  try {
+    const res = await request({
+      url: '/persona/save',
+      method: 'post',
+      data: {
+        device_id: currentDeviceId, // 从URL或上下文获取
+        bot_name: formData.bot_name, // 使用bot_name字段
+        speaker: formData.speaker,   // 使用speaker字段（不是voice_code！）
+        city: formData.city,
+        system_role: formData.system_role,
+        speaking_style: formData.speaking_style
+      }
+    });
+    
+    // 保存成功处理
+    ElMessage.success('人设配置已保存');
+  } catch (error) {
+    ElMessage.error('保存失败: ' + error.message);
+  }
+}
+
+// 打开个性化设置弹窗
+const openVoiceDialog = async (row) => {
+  currentRow = row
+  
+  // 先用设备行的数据初始化（如果已有）
+  selectedVoice.value = row.speaker || 'zh_female_vv_jupiter_bigtts'
+  botName.value = row.bot_name || ''
+  city.value = row.city || '北京'
+  systemRole.value = row.system_role || ''
+  speakingStyle.value = row.speaking_style || ''
+  
+  voiceDialogVisible.value = true
+  
+  // ✅ 从后端获取最新数据
+  saving.value = true
+  try {
+    const personaData = await fetchPersona(row.device_id)  // ✅ 这里会调用修正后的函数
+    if (personaData) {
+      selectedVoice.value = personaData.speaker || selectedVoice.value
+      botName.value = personaData.bot_name || ''
+      city.value = personaData.city || '北京'
+      systemRole.value = personaData.system_role || ''
+      speakingStyle.value = personaData.speaking_style || ''
+    }
+  } catch (error) {
+    console.warn('获取人设配置失败:', error)
+    // 保持当前显示的数据
+  } finally {
+    saving.value = false
+  }
+}
+
+// 选择音色
+const selectVoice = (value) => {
+  selectedVoice.value = value
+}
+
+
+// 保存个性化设置
+const savePersonaConfig = async () => {
+  if (!selectedVoice.value) {
+    ElMessage.warning('请先选择一个音色')
+    return
+  }
+  if (!currentRow) {
+    ElMessage.error('设备信息异常')
+    return
+  }
+  
+  saving.value = true
+  try {
+    const res = await request({
+      url: '/device/persona/save',  // ✅ 修正：添加 /device 前缀
+      method: 'post',
+      data: {
+        device_id: String(currentRow.device_id),  // ✅ 注意：后端要求字符串类型
+        bot_name: botName.value.trim() || '',
+        speaker: selectedVoice.value,
+        city: city.value.trim() || '北京',
+        system_role: systemRole.value.trim() || '',
+        speaking_style: speakingStyle.value.trim() || ''
+      }
+    })
+    
+    if (res.code === 200) {
+      ElMessage.success('人设配置已保存')
+      // 更新本地数据
+      currentRow.bot_name = botName.value.trim() || ''
+      currentRow.speaker = selectedVoice.value
+      currentRow.city = city.value.trim() || '北京'
+      currentRow.system_role = systemRole.value.trim() || ''
+      currentRow.speaking_style = speakingStyle.value.trim() || ''
+      voiceDialogVisible.value = false
+    } else {
+      ElMessage.error(res.msg || '设置失败')
+    }
+  } catch (error) {
+    console.error('设置失败:', error)
+    ElMessage.error('网络错误')
+  } finally {
+    saving.value = false
+  }
+}
+
+// 保存个性化设置
+//const saveVoiceSetting = async () => {
+//  if (!selectedVoice.value) {
+//    ElMessage.warning('请先选择一个音色')
+//    return
+//  }
+//
+//  if (!currentRow) {
+//    ElMessage.error('设备信息异常')
+//    return
+//  }
+//
+//  voiceLoading.value = true
+//  try {
+//    const res = await request({
+//      url: `/device/set-voice`,
+//      method: 'post',
+//      data: {
+//        device_id: ` ${row.device_id}`,
+//        voice_code: selectedVoice.value,
+//        custom_name: customName.value.trim() || null
+//      }
+//    })
+//
+//    if (res.code === 200) {
+//      ElMessage.success('音色设置成功')
+//      // 更新本地数据（避免刷新）
+//      currentRow.voice_config = selectedVoice.value
+//      currentRow.custom_name = customName.value.trim() || ''
+//      voiceDialogVisible.value = false
+//    } else {
+//      ElMessage.error(res.msg || '设置失败')
+//    }
+//  } catch (error) {
+//    console.error('设置失败:', error)
+//    ElMessage.error('网络错误')
+//  } finally {
+//    voiceLoading.value = false
+//  }
+//}
 
 // 绑定用户
 const openBindDialog = (row) => {
@@ -581,7 +879,7 @@ const confirmUnbind = async () => {
 
 // 删除
 const handleDelete = (row) => {
-  ElMessageBox.confirm(`确定删除设备【${row.device_name}】吗？`, '警告', {
+  ElMessageBox.confirm(`确定删除设备【 ${row.device_name}】吗？`, '警告', {
     confirmButtonText: '确定',
     cancelButtonText: '取消',
     type: 'warning'
@@ -602,7 +900,7 @@ const handleDelete = (row) => {
     }).then(async ({ value }) => {
       try {
         const res = await request({
-          url: `/device/delete/${row.device_id}`,
+          url: `/device/delete/ ${row.device_id}`,
           method: 'delete',
           data: { delete_reason: value.trim() }
         })
@@ -657,7 +955,7 @@ const handleImport = async (options) => {
       fetchData()
 
       if (res.data?.fail_count > 0) {
-        ElMessage.warning(`成功导入 ${res.data.success_count} 条，失败 ${res.data.fail_count} 条`)
+        ElMessage.warning(`成功导入  ${res.data.success_count} 条，失败  ${res.data.fail_count} 条`)
       }
     } else {
       ElMessage.error(res.msg || '导入失败')
@@ -678,8 +976,6 @@ const resetQuery = () => {
   queryParams.device_name = undefined
   queryParams.sn = undefined
   queryParams.user_id = undefined
-  queryParams.status = undefined
-  queryParams.online_status = undefined
   handleQuery()
 }
 
@@ -699,29 +995,38 @@ onMounted(() => {
 .el-form-item__tip {
   margin-top: 4px;
 }
-/* 样式优化 */
-.el-table .cell {
-  white-space: normal;
-  word-break: break-all;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  padding: 0 5px;
+
+/* 个性化弹窗样式 */
+.voice-options {
+  margin-bottom: 20px;
 }
-.el-table th {
+
+.voice-option {
+  display: flex;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid #e6e6e6;
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+.voice-option:hover {
   background-color: #f5f7fa;
-  font-weight: 500;
+}
+
+.option-label {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  font-size: 14px;
   color: #303133;
 }
-.el-table td {
-  padding: 12px 0;
-}
-.el-table--striped .el-table__body tr:nth-child(even) {
-  background-color: #fafafa;
-}
-.el-table--border th {
-  border-right: 1px solid #ebeef5;
-}
-.el-table--border td {
-  border-right: 1px solid #ebeef5;
+
+.option-desc {
+  flex: 1;
+  font-size: 12px;
+  color: #909399;
+  text-align: right;
+  margin-left: 10px;
 }
 </style>

@@ -1,17 +1,22 @@
 # device_controller.py
-from fastapi import APIRouter, Depends, UploadFile, File, Query, Request, HTTPException
+from fastapi import APIRouter, Depends, UploadFile, File, Query, Request, HTTPException, Body
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Optional
 import jwt
 from config.env import JwtConfig
 from config.get_db import get_db
-from ..entity.vo.device_vo import DeviceQueryVO, DeviceDeleteVO, DeviceResponseVO, DeviceCreateRequestVO,DeviceUpdateVO
+from ..entity.vo.device_vo import (
+    DeviceQueryVO, DeviceDeleteVO, DeviceResponseVO,
+    DeviceCreateRequestVO, DeviceUpdateVO,
+    DevicePersonaConfigVO, DevicePersonaConfigResponseVO
+)
 from ..service.device_service import DeviceService
 from ..dao.device_dao import DeviceDao
 from ..dao.user_dao import UserDao
 from utils.response_util import ResponseUtil
 from utils.log_util import logger
 
+# 注意：主应用应在 server.py 中通过 prefix="/dev-api" 包裹此 router
 deviceController = APIRouter(prefix="/device")
 
 
@@ -167,6 +172,7 @@ async def add_device(
         logger.error(f"添加设备失败: {str(e)}", exc_info=True)  # exc_info=True 会打印完整的堆栈跟踪
         return ResponseUtil.error(msg="添加设备失败")
 
+
 @deviceController.delete("/delete/{device_id}", summary="删除设备")
 async def delete_device(
         request: Request,
@@ -255,6 +261,7 @@ async def update_device(
     except Exception as e:
         logger.error(f"更新设备失败: {str(e)}")
         return ResponseUtil.error(msg="更新设备失败")
+
 
 @deviceController.post("/import", summary="导入设备")
 async def import_devices(
@@ -442,3 +449,109 @@ async def generate_device_token(
     except Exception as e:
         logger.error(f"生成设备 Token 失败: {str(e)}")
         return ResponseUtil.error(msg="生成 Token 失败")
+
+
+# ========== 新增：设备人设配置接口（2026年1月新增）==========
+@deviceController.get("/persona/{device_id}", summary="获取设备人设配置")
+async def get_device_persona_config(
+    request: Request,
+    device_id: str,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    根据设备ID获取个性化配置（音色、名字等）
+    """
+    try:
+        # 验证身份（保留原有风格）
+        token = await get_token_from_request(request)
+        # operator_id = get_user_id_from_token(token)  # 如需记录操作人可启用
+
+        device_service = DeviceService(db)
+        config = await device_service.get_device_persona_config(device_id)
+
+        if config:
+            response_vo = DevicePersonaConfigResponseVO.from_orm(config)
+            return ResponseUtil.success(data=response_vo.dict())
+        else:
+            # 返回默认结构，避免前端报错
+            default_vo = DevicePersonaConfigResponseVO(
+                device_id=device_id,
+                bot_name="",
+                speaker="zh_female_vv_jupiter_bigtts",
+                city="北京",
+                dialog_id="",
+                system_role="",
+                speaking_style="",
+                is_active=True,
+                version=1,
+                created_at=None,
+                updated_at=None
+            )
+            return ResponseUtil.success(data=default_vo.dict())
+
+    except HTTPException as e:
+        return ResponseUtil.error(msg=e.detail)
+    except Exception as e:
+        logger.error(f"获取设备人设配置失败: {str(e)}")
+        return ResponseUtil.error(msg="获取设备人设配置失败")
+
+
+@deviceController.post("/persona/save", summary="保存设备人设配置")
+async def save_device_persona_config(
+    request: Request,
+    config: DevicePersonaConfigVO = Body(..., description="设备人设配置"),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    保存设备的个性化设置（名字、音色等）
+    """
+    try:
+        # 1. 从请求获取 token
+        token = await get_token_from_request(request)
+
+        # 2. 从 token 解析用户ID
+        operator_id = get_user_id_from_token(token)
+
+        device_service = DeviceService(db)
+        saved_config = await device_service.save_device_persona_config(config, operator_id)
+
+        response_vo = DevicePersonaConfigResponseVO.from_orm(saved_config)
+        return ResponseUtil.success(data=response_vo.dict(), msg="设备人设配置保存成功")
+
+    except HTTPException as e:
+        return ResponseUtil.error(msg=e.detail)
+    except ValueError as e:
+        return ResponseUtil.error(msg=str(e))
+    except Exception as e:
+        logger.error(f"保存设备人设配置失败: {str(e)}")
+        return ResponseUtil.error(msg="保存设备人设配置失败")
+
+
+# ========== 【关键新增】兼容旧版前端的 /set-voice 接口 ==========
+@deviceController.post("/set-voice", summary="【兼容】设置设备语音配置（旧版接口）")
+async def set_device_voice(
+    request: Request,
+    config: DevicePersonaConfigVO = Body(..., description="设备人设配置（含音色等）"),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    兼容旧版前端调用的 /set-voice 接口
+    实际复用 persona/save 的逻辑，确保 POST /dev-api/device/set-voice 可用
+    """
+    try:
+        token = await get_token_from_request(request)
+        operator_id = get_user_id_from_token(token)
+
+        device_service = DeviceService(db)
+        saved_config = await device_service.save_device_persona_config(config, operator_id)
+
+        response_vo = DevicePersonaConfigResponseVO.from_orm(saved_config)
+        return ResponseUtil.success(data=response_vo.dict(), msg="语音配置设置成功")
+
+    except HTTPException as e:
+        return ResponseUtil.error(msg=e.detail)
+    except ValueError as e:
+        return ResponseUtil.error(msg=str(e))
+    except Exception as e:
+        logger.error(f"设置语音配置失败 (/set-voice): {str(e)}")
+        return ResponseUtil.error(msg="设置语音配置失败")

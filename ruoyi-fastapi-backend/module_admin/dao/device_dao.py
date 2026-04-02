@@ -4,7 +4,7 @@ from sqlalchemy import select, update, func
 from typing import Optional, List, Tuple
 from datetime import datetime
 from utils.log_util import logger
-from ..entity.do.device_do import SysDevice, SysDeviceBindHistory
+from ..entity.do.device_do import SysDevice, SysDeviceBindHistory, DevicePersonaConfigDO  # ✅ 已修正
 
 
 class DeviceDao:
@@ -256,3 +256,51 @@ class DeviceDao:
         except Exception as e:
             logger.error(f"检查用户存在性失败: {str(e)}")
             return False
+
+    # ========== 新增：设备人设配置 DAO（2026年1月新增）==========
+    @staticmethod
+    async def get_device_persona_config_by_device_id(
+        db: AsyncSession, device_id: str
+    ) -> Optional[DevicePersonaConfigDO]:  # ✅ 类型注解修正
+        """根据设备ID获取个性化配置"""
+        try:
+            query = select(DevicePersonaConfigDO).where(  # ✅ 查询对象修正
+                DevicePersonaConfigDO.device_id == device_id
+            )
+            result = await db.execute(query)
+            return result.scalar_one_or_none()
+        except Exception as e:
+            logger.error(f"DAO 获取设备人设配置失败 (device_id={device_id}): {str(e)}")
+            raise
+
+    @staticmethod
+    async def create_device_persona_config(
+        db: AsyncSession, config_data: dict
+    ) -> DevicePersonaConfigDO:  # ✅ 返回类型修正
+        """创建设备人设配置"""
+        config = DevicePersonaConfigDO(**config_data)  # ✅ 实例化修正
+        db.add(config)
+        await db.flush()
+        await db.refresh(config)
+        return config
+
+    @staticmethod
+    async def update_device_persona_config(
+        db: AsyncSession, device_id: str, update_data: dict
+    ) -> DevicePersonaConfigDO:  # ✅ 返回类型修正
+        """更新设备人设配置（调用方需确保 version 乐观锁校验）"""
+        query = (
+            update(DevicePersonaConfigDO)  # ✅ 更新对象修正
+            .where(DevicePersonaConfigDO.device_id == device_id)
+            .values(**update_data)
+        )
+        await db.execute(query)
+
+        # 重新查询返回完整对象
+        result = await db.execute(
+            select(DevicePersonaConfigDO).where(DevicePersonaConfigDO.device_id == device_id)  # ✅ 查询修正
+        )
+        updated = result.scalar_one_or_none()
+        if not updated:
+            raise RuntimeError("更新后未找到配置记录")
+        return updated

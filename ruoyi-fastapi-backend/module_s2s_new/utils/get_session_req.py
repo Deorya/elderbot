@@ -18,7 +18,7 @@ async def get_or_create_device_config(device_id: str, db: AsyncSession) -> Devic
         default_config = {
             "device_id": device_id,
             "dialog_id": "",  # 默认为空
-            "bot_name": "豆包",  # 默认机器人名称
+            "bot_name": "小微",  # 默认机器人名称
             "system_role": "你使用活泼灵动的女声，性格开朗，热爱生活。",  # 默认系统角色
             "speaking_style": "你的说话风格简洁明了，语速适中，语调自然。",  # 默认对话风格
             "speaker": "zh_female_vv_jupiter_bigtts",  # 默认说话人
